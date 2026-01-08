@@ -1,19 +1,10 @@
-//! # An integration test crate
-
-// Lints:
-#![warn(clippy::pedantic)]
-#![warn(deprecated_in_future)]
-#![warn(missing_debug_implementations)]
-#![warn(missing_docs)]
-#![warn(rust_2018_idioms)]
-
-use assert_cmd::Command;
-use mkcert::AppError;
+use anyhow::Result;
+use assert_cmd::cargo::cargo_bin_cmd;
 use predicates::prelude::*;
 
 #[test]
-fn help() -> Result<(), AppError> {
-    let mut cmd = Command::cargo_bin("mkcert")?;
+fn help() {
+    let mut cmd = cargo_bin_cmd!("mkcert");
     cmd.arg("--help");
     cmd.assert()
         .success()
@@ -22,12 +13,11 @@ fn help() -> Result<(), AppError> {
         .stdout(predicate::str::contains(
             "A simple program to create X.509 certificates",
         ));
-    Ok(())
 }
 
 #[test]
-fn version() -> Result<(), AppError> {
-    let mut cmd = Command::cargo_bin("mkcert")?;
+fn version() -> Result<()> {
+    let mut cmd = cargo_bin_cmd!("mkcert");
     cmd.arg("--version");
     cmd.assert()
         .success()
@@ -38,41 +28,12 @@ fn version() -> Result<(), AppError> {
 }
 
 #[test]
-fn invalid_yaml_file() -> Result<(), AppError> {
-    let mut cmd = Command::cargo_bin("mkcert")?;
+fn invalid_yaml_file() {
+    let mut cmd = cargo_bin_cmd!("mkcert");
     cmd.arg("--file").arg("README.adoc");
     cmd.assert()
         .failure()
         .code(1)
-        .stderr(predicate::str::contains("Invalid YAML file"))
+        .stderr(predicate::str::contains("Failed to parse YAML"))
         .stdout(predicate::str::is_empty());
-    Ok(())
 }
-
-// TODO: rpassword uses tty on Linux
-// #[test]
-// fn new_self_signed_cert() -> Result<(), AppError> {
-//     let mut cmd = Command::cargo_bin("mkcert")?;
-//     cmd.arg("--file")
-//         .arg("examples/self_signed.yaml")
-//         .write_stdin("pw123")
-//         .write_stdin("pw123");
-//     cmd.assert()
-//         .success()
-//         .code(0)
-//         .stderr(predicate::str::is_empty())
-//         .stdout(predicate::str::contains("test"));
-//     Ok(())
-// }
-
-//#[test]
-//fn new_cert_syntax() -> Result<(), AppError> {
-//    let mut cmd = Command::cargo_bin("mkcert")?;
-//    cmd.arg("ticket").arg("new").arg("--help");
-//    cmd.assert()
-//        .success()
-//        .code(0)
-//        .stderr(predicate::str::is_empty())
-//        .stdout(predicate::str::contains("Usage: visoma-cli ticket new [OPTIONS] --server <SERVER> --user <USER> --password <PASSWORD> --title <TITLE> --description <DESCRIPTION> --customer-id <CUSTOMER_ID> --address-id <ADDRESS_ID>"));
-//    Ok(())
-//}

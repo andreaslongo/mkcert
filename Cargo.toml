@@ -1,21 +1,76 @@
 [package]
 name = "mkcert"
 version = "0.2.2"
-edition = "2021"
+edition = "2024"
 authors = ["Andreas Longo <git@andreaslongo.com>"]
 license = "GPL-3.0-or-later"
 repository = "https://github.com/andreaslongo/mkcert"
 description = "A simple program to create X.509 certificates"
 
 [dependencies]
-anyhow = "1.0.86"
-clap = { version = "4.5.9", features = ["derive"] }
-human-panic = "2.0.0"
-openssl = { version = "0.10.64", features = ["vendored"] }
-rpassword = "7.3.1"
-serde = { version = "1.0.204", features = ["derive"] }
+anyhow = "1.0.100"
+clap = { version = "4.5.54", features = ["derive"] }
+human-panic = "2.0.6"
+openssl = { version = "0.10.75", features = ["vendored"] }
+rpassword = "7.4.0"
+serde = { version = "1.0.228", features = ["derive"] }
 serde_yaml = "0.9.34"
 
 [dev-dependencies]
-assert_cmd = "2.0.14"
-predicates = "3.1.0"
+assert_cmd = "2.1.1"
+predicates = "3.1.3"
+
+[lints.rust]
+# Arithmetic:
+arithmetic_overflow = "deny" # Prevent operations that would cause integer overflow
+
+# Unsafe code detection:
+unnecessary_transmutes = "deny" # Prevent unsafe transmutation
+
+# Ensure each unsafe operation safety pre-conditions are clearly documented:
+unsafe_op_in_unsafe_fn = "forbid"
+
+[lints.clippy]
+# Lint groups:
+all = { level = "deny", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+# cargo = { level = "warn", priority = -1 } # useful when publishing crates
+
+# Defensive programming:
+fallible_impl_from = "deny"
+fn_params_excessive_bools = "deny"
+must_use_candidate = "deny"
+unneeded_field_pattern = "deny"
+wildcard_enum_match_arm = "deny"
+
+# Arithmetic:
+arithmetic_side_effects = "deny" # Detect arithmetic operations with potential side effects
+cast_possible_truncation = "deny" # Detect when casting might truncate a value
+cast_possible_wrap = "deny" # Detect when casting might cause value to wrap around
+cast_precision_loss = "deny" # Detect when casting might lose precision
+cast_sign_loss = "deny" # Detect when casting might lose sign information
+checked_conversions = "deny" # Suggest using checked conversions between numeric types
+integer_division = "deny" # Highlight potential bugs from integer division truncation
+unchecked_time_subtraction = "deny" # Ensure duration subtraction won't cause underflow
+
+# Unwraps:
+expect_used = "deny" # Discourage using .expect() which can cause panics
+option_env_unwrap = "deny" # Prevent unwrapping environment variables which might be absent
+panicking_unwrap = "deny" # Prevent unwrap on values known to cause panics
+unwrap_used = "deny" # Discourage using .unwrap() which can cause panics
+
+# Array indexing:
+indexing_slicing = "deny" # Avoid direct array indexing and use safer methods like .get()
+
+# Path handling:
+join_absolute_paths = "deny" # Prevent issues when joining paths with absolute paths
+
+# Serialization issues:
+serde_api_misuse = "deny" # Prevent incorrect usage of Serde's serialization/deserialization API
+
+# Unbounded input:
+uninit_vec = "deny" # Prevent creating uninitialized vectors which is unsafe
+
+# Unsafe code detection:
+transmute_ptr_to_ref = "deny" # Prevent unsafe transmutation from pointers to references
+transmute_undefined_repr = "deny" # Detect transmutes with potentially undefined representations

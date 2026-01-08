@@ -1,34 +1,21 @@
-//! # A binary crate
-
-// Lints:
-#![warn(clippy::pedantic)]
-#![warn(deprecated_in_future)]
-#![warn(missing_debug_implementations)]
-#![warn(missing_docs)]
-#![warn(rust_2018_idioms)]
-
+use anyhow::Result;
 use clap::Parser;
 use human_panic::setup_panic;
-use mkcert::{AppError, Args, Config};
+use mkcert::Config;
 use std::path::PathBuf;
 
-fn main() -> Result<(), AppError> {
+fn main() -> Result<()> {
     setup_panic!();
 
-    let cli = Cli::parse();
+    let args = Cli::parse();
 
-    let args = Args {
-        file_path: cli.file,
-        bundle_path: cli.bundle,
-    };
-
-    let config = Config::build(args)?;
+    let config = Config::build(args.file, args.bundle)?;
     mkcert::run(config)?;
     Ok(())
 }
 
 // const HELP: &str = "Error: {e}\nTry 'mkcert --help' for more information.";
-const TEMPLATE: &str = "
+const CLI_HELP_TEMPLATE: &str = "
 {about}
 https://github.com/andreaslongo/mkcert
 
@@ -37,13 +24,14 @@ https://github.com/andreaslongo/mkcert
 {all-args}";
 
 #[derive(Debug, Parser)]
-#[command(about, version, arg_required_else_help(true), help_template = TEMPLATE)]
+#[command(about, version, arg_required_else_help(true), help_template = CLI_HELP_TEMPLATE)]
 struct Cli {
-    /// Template file
+    /// Certificate template file (.yaml)
     #[arg(short, long)]
     file: Option<Vec<PathBuf>>,
 
-    /// Bundle a private key with a certificate into a PKCS #12 file.
+    /// Private key file (.key). Bundles the private key with a certificate into a PKCS #12 file
+    /// (.p12).
     #[arg(short, long)]
     bundle: Option<Vec<PathBuf>>,
 }

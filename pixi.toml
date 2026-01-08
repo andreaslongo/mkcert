@@ -1,0 +1,26 @@
+[workspace]
+channels = ["conda-forge"]
+name = "mkcert"
+platforms = ["linux-64", "win-64"]
+version = "0.2.2"
+
+[tasks]
+build = "cargo build --release"
+clean = "cargo clean"
+dev = { cmd = "bacon --config-toml '[jobs.fmt]\ncommand = [\"cargo\", \"fmt\"]\n[keybindings]\nf = \"job:fmt\"'" }
+doc = "cargo doc --no-deps"
+fix = "cargo clippy --all-targets --fix"
+test-examples = "cargo test --examples"
+cov = "cargo llvm-cov --html"
+install-cov = "cargo install cargo-llvm-cov --locked"
+# apps
+app = "cargo run --bin mkcert"
+
+[dependencies]
+bacon = ">=3.20.3,<4"
+compilers = ">=1.11.0,<2"  # for openssl vendoring
+make = ">=4.4.1,<5"  # for openssl vendoring
+openssl = ">=3.6.0,<4"  # for openssl vendoring
+perl = ">=5.32.1,<5.33"  # for openssl vendoring
+pkg-config = ">=0.29.2,<0.30"  # for openssl vendoring
+rust = ">=1.92.0,<1.93"
