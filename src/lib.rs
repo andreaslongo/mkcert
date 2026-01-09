@@ -20,9 +20,11 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::fs::OpenOptions;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
+/// Represents a certificate template with all required fields for X.509 certificate generation.
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[allow(clippy::struct_field_names)]
 struct Certificate {
     common_name: String,
     organization: String,
@@ -33,67 +35,21 @@ struct Certificate {
     self_signed: bool,
 }
 
-#[derive(Debug, PartialEq)]
-struct Bundle {
-    private_key_file: PathBuf,
-}
-
-#[derive(Debug, PartialEq)]
-pub struct Config {
-    certificates: Vec<Certificate>,
-    bundles: Vec<Bundle>,
-}
-
-impl Config {
-    /// Builds the app config from CLI args
-    ///
-    /// # Errors
-    ///
-    /// * If the template file cannot be read
-    /// * It the template file content is not valid YAML.
-    pub fn build(
-        file_path: Option<Vec<PathBuf>>,
-        bundle_path: Option<Vec<PathBuf>>,
-    ) -> Result<Config> {
-        let mut certificates: Vec<Certificate> = Vec::new();
-        let mut bundles: Vec<Bundle> = Vec::new();
-
-        if let Some(file_path) = file_path {
-            for file in file_path {
-                let contents = fs::read_to_string(file).context("Failed to read template file")?;
-                extend_certificates_from_contents(&mut certificates, &contents)
-                    .context("Failed to read certificate info from template file")?;
-            }
-        }
-
-        if let Some(bundle_path) = bundle_path {
-            for private_key_file in bundle_path {
-                match private_key_file.extension() {
-                    Some(extension) if extension == "key" => {
-                        bundles.push(Bundle { private_key_file });
-                    }
-                    _ => bail!("Expected a .key file: '{}'", private_key_file.display()),
-                }
-            }
-        }
-
-        Ok(Config {
-            certificates,
-            bundles,
-        })
-    }
-}
-
+/// Represents a passphrase obtained from user input.
 struct Passphrase {
     value: String,
 }
 
-// TODO: Use this instead: https://docs.rs/dialoguer/latest/dialoguer/struct.Password.html
-//
-// add this and logging?
-// https://crates.io/crates/clap-verbosity-flag
 impl Passphrase {
-    fn new_from_tty() -> Result<Passphrase> {
+    /// Prompts the user to enter a new passphrase with confirmation.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if:
+    /// - The passphrase prompt fails
+    /// - The passphrases do not match
+    /// - The passphrase is empty
+    fn new_from_tty() -> Result<Self> {
         let value = rpassword::prompt_password("Enter new passphrase: ")
             .context("Failed to get value from prompt")?;
         let confirmation = rpassword::prompt_password("Verifying - Enter new passphrase: ")
@@ -105,19 +61,384 @@ impl Passphrase {
         if value.is_empty() {
             bail!("Passphrase is empty");
         }
-        assert_eq!(value, confirmation, "Verify failure");
 
-        Ok(Passphrase { value })
+        Ok(Self { value })
     }
 
-    fn from_tty() -> Result<Passphrase> {
+    /// Prompts the user to enter an existing passphrase.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the passphrase prompt fails.
+    fn from_tty() -> Result<Self> {
         let value = rpassword::prompt_password("Enter passphrase: ")
             .context("Failed to get value from prompt")?;
-        Ok(Passphrase { value })
+        Ok(Self { value })
     }
 }
 
-/// Parses the content of a template file and extends the certificates vector.
+/// Creates new certificates and private keys from YAML template files.
+///
+/// This function processes one or more YAML template files, each containing certificate
+/// specifications. For each certificate in the templates, it generates:
+/// - A private key file (encrypted with AES-256-CBC)
+/// - Either a self-signed certificate (.crt) or a certificate signing request (.csr)
+///
+/// The user will be prompted to enter a passphrase for each private key.
+///
+/// # Errors
+///
+/// Returns an error if:
+/// - Any template file cannot be read
+/// - Any template file contains invalid YAML
+/// - Certificate generation fails
+/// - File operations fail
+///
+/// # Examples
+///
+/// ```no_run
+/// use std::path::PathBuf;
+/// use mkcert::create_certificates;
+///
+/// let files = vec![PathBuf::from("template.yaml")];
+/// create_certificates(files)?;
+/// # Ok::<(), anyhow::Error>(())
+/// ```
+pub fn create_certificates(files: Vec<PathBuf>) -> Result<()> {
+    let mut certificates: Vec<Certificate> = Vec::new();
+
+    for file in files {
+        let contents = fs::read_to_string(&file)
+            .with_context(|| format!("Failed to read template file: '{}'", file.display()))?;
+        extend_certificates_from_contents(&mut certificates, &contents)
+            .with_context(|| format!("Failed to parse template file: '{}'", file.display()))?;
+    }
+
+    for request in certificates {
+        println!("New certificate: '{}'", request.common_name);
+        let passphrase = Passphrase::new_from_tty()?;
+
+        let key_pair = generate_key_pair(&request)?;
+
+        let key_file_path = PathBuf::from(&request.common_name).with_extension("key");
+        let mut key_file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&key_file_path)
+            .with_context(|| format!("Failed to create key file: '{}'", key_file_path.display()))?;
+        key_file
+            .write_all(
+                &key_pair
+                    .private_key_to_pem_pkcs8_passphrase(
+                        Cipher::aes_256_cbc(),
+                        passphrase.value.as_bytes(),
+                    )
+                    .context("Failed to convert private key to PEM format")?,
+            )
+            .with_context(|| format!("Failed to write key file: '{}'", key_file_path.display()))?;
+
+        if request.self_signed {
+            let cert = generate_self_signed_certificate(&request, &key_pair)?;
+
+            let cert_file_path = PathBuf::from(&request.common_name).with_extension("crt");
+            let mut cert_file = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&cert_file_path)
+                .with_context(|| format!("Failed to create certificate file: '{}'", cert_file_path.display()))?;
+            cert_file
+                .write_all(
+                    &cert
+                        .to_pem()
+                        .context("Failed to convert certificate to PEM format")?,
+                )
+                .with_context(|| format!("Failed to write certificate file: '{}'", cert_file_path.display()))?;
+        } else {
+            let csr = generate_csr(&request, &key_pair)?;
+
+            let csr_file_path = PathBuf::from(&request.common_name).with_extension("csr");
+            let mut csr_file = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&csr_file_path)
+                .with_context(|| format!("Failed to create CSR file: '{}'", csr_file_path.display()))?;
+            csr_file
+                .write_all(
+                    &csr.to_pem()
+                        .context("Failed to convert CSR to PEM format")?,
+                )
+                .with_context(|| format!("Failed to write CSR file: '{}'", csr_file_path.display()))?;
+        }
+
+        println!();
+    }
+
+    Ok(())
+}
+
+/// Bundles a private key and certificate into a PKCS#12 file.
+///
+/// This function takes an encrypted private key file and a certificate file,
+/// prompts the user for the private key's passphrase, and creates a PKCS#12
+/// bundle (.p12 file) containing both.
+///
+/// # Errors
+///
+/// Returns an error if:
+/// - The key file cannot be read or is invalid
+/// - The certificate file cannot be read or is invalid
+/// - The passphrase is incorrect
+/// - The output file already exists
+/// - File operations fail
+///
+/// # Examples
+///
+/// ```no_run
+/// use std::path::Path;
+/// use mkcert::bundle_to_p12;
+///
+/// let key = Path::new("private.key");
+/// let cert = Path::new("certificate.crt");
+/// let output = Some(Path::new("bundle.p12"));
+/// bundle_to_p12(key, cert, output)?;
+/// # Ok::<(), anyhow::Error>(())
+/// ```
+pub fn bundle_to_p12(
+    key_file: &Path,
+    cert_file: &Path,
+    output: Option<&Path>,
+) -> Result<()> {
+    let name = key_file
+        .file_stem()
+        .ok_or(anyhow!("Invalid key file name"))?
+        .to_str()
+        .ok_or(anyhow!("Invalid key file name"))?;
+
+    println!("Bundle: {name}");
+
+    let key_pem = fs::read_to_string(key_file)
+        .with_context(|| format!("Failed to read key file: '{}'", key_file.display()))?;
+
+    let passphrase = Passphrase::from_tty()?;
+
+    let pkey = PKey::private_key_from_pem_passphrase(key_pem.as_bytes(), passphrase.value.as_bytes())
+        .context("Failed to read private key. Check passphrase and key file")?;
+
+    let cert_pem = fs::read_to_string(cert_file)
+        .with_context(|| format!("Failed to read certificate file: '{}'", cert_file.display()))?;
+
+    let cert = X509::from_pem(cert_pem.as_bytes())
+        .context("Failed to parse certificate from PEM")?;
+
+    let mut builder = Pkcs12::builder();
+    builder.name(name);
+    builder.pkey(&pkey);
+    builder.cert(&cert);
+
+    let p12 = builder.build2(&passphrase.value)
+        .context("Failed to build PKCS#12 bundle")?;
+
+    let p12_path = output.map_or_else(|| key_file.with_extension("p12"), Path::to_path_buf);
+    let mut p12_file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&p12_path)
+        .with_context(|| format!("Failed to create P12 file: '{}'", p12_path.display()))?;
+
+    p12_file
+        .write_all(&p12.to_der()?)
+        .with_context(|| format!("Failed to write P12 file: '{}'", p12_path.display()))?;
+
+    println!("Created: {}", p12_path.display());
+
+    Ok(())
+}
+
+/// Decrypts an encrypted private key and saves it unencrypted.
+///
+/// This function reads an encrypted private key file, prompts the user for the
+/// passphrase, decrypts the key, and saves it to a new file without encryption.
+///
+/// # Security Warning
+///
+/// Saving private keys without encryption is generally not recommended for
+/// production use. This function should only be used when necessary and the
+/// output file should be properly secured.
+///
+/// # Errors
+///
+/// Returns an error if:
+/// - The key file cannot be read or is invalid
+/// - The passphrase is incorrect
+/// - The output file already exists
+/// - File operations fail
+///
+/// # Examples
+///
+/// ```no_run
+/// use std::path::Path;
+/// use mkcert::decrypt_private_key;
+///
+/// let key = Path::new("encrypted.key");
+/// let output = Path::new("decrypted.key");
+/// decrypt_private_key(key, output)?;
+/// # Ok::<(), anyhow::Error>(())
+/// ```
+pub fn decrypt_private_key(key_file: &Path, output: &Path) -> Result<()> {
+    println!("Decrypt: {}", key_file.display());
+
+    let key_pem = fs::read_to_string(key_file)
+        .with_context(|| format!("Failed to read key file: '{}'", key_file.display()))?;
+
+    let passphrase = Passphrase::from_tty()?;
+
+    let pkey = PKey::private_key_from_pem_passphrase(key_pem.as_bytes(), passphrase.value.as_bytes())
+        .context("Failed to decrypt private key. Check passphrase and key file")?;
+
+    let decrypted_pem = pkey.private_key_to_pem_pkcs8()
+        .context("Failed to convert private key to PEM format")?;
+
+    let mut output_file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(output)
+        .with_context(|| format!("Failed to create output file: '{}'", output.display()))?;
+
+    output_file
+        .write_all(&decrypted_pem)
+        .with_context(|| format!("Failed to write output file: '{}'", output.display()))?;
+
+    println!("Created: {}", output.display());
+
+    Ok(())
+}
+
+/// Extracts private key and certificates from a PKCS#12 file.
+///
+/// This function reads a PKCS#12 file, prompts the user for the passphrase,
+/// and extracts:
+/// - The private key (saved as unencrypted PEM)
+/// - The certificate (saved as PEM)
+/// - Any CA certificates in the chain (saved as separate PEM files)
+///
+/// Files are saved in the specified output directory with names derived from
+/// the PKCS#12 file's base name.
+///
+/// # Security Warning
+///
+/// The extracted private key is saved without encryption. The output files
+/// should be properly secured.
+///
+/// # Errors
+///
+/// Returns an error if:
+/// - The PKCS#12 file cannot be read or is invalid
+/// - The passphrase is incorrect
+/// - The output directory does not exist
+/// - Any output file already exists
+/// - File operations fail
+///
+/// # Examples
+///
+/// ```no_run
+/// use std::path::Path;
+/// use mkcert::extract_from_p12;
+///
+/// let p12 = Path::new("bundle.p12");
+/// let output_dir = Some(Path::new("./extracted"));
+/// extract_from_p12(p12, output_dir)?;
+/// # Ok::<(), anyhow::Error>(())
+/// ```
+pub fn extract_from_p12(p12_file: &Path, output_dir: Option<&Path>) -> Result<()> {
+    println!("Extract: {}", p12_file.display());
+
+    let output_dir = output_dir.map_or_else(|| PathBuf::from("."), Path::to_path_buf);
+
+    if !output_dir.exists() {
+        bail!("Output directory does not exist: '{}'", output_dir.display());
+    }
+
+    let base_name = p12_file
+        .file_stem()
+        .ok_or(anyhow!("Invalid P12 file name"))?
+        .to_str()
+        .ok_or(anyhow!("Invalid P12 file name"))?;
+
+    let p12_der = fs::read(p12_file)
+        .with_context(|| format!("Failed to read P12 file: '{}'", p12_file.display()))?;
+
+    let passphrase = Passphrase::from_tty()?;
+
+    let p12 = Pkcs12::from_der(&p12_der)
+        .context("Failed to parse PKCS#12 file")?;
+
+    let parsed = p12.parse2(&passphrase.value)
+        .context("Failed to parse PKCS#12 file. Check passphrase")?;
+
+    if let Some(pkey) = parsed.pkey {
+        let key_path = output_dir.join(format!("{base_name}.key"));
+        let key_pem = pkey.private_key_to_pem_pkcs8()
+            .context("Failed to convert private key to PEM format")?;
+
+        let mut key_file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&key_path)
+            .with_context(|| format!("Failed to create key file: '{}'", key_path.display()))?;
+
+        key_file
+            .write_all(&key_pem)
+            .with_context(|| format!("Failed to write key file: '{}'", key_path.display()))?;
+
+        println!("Extracted private key: {}", key_path.display());
+    }
+
+    if let Some(cert) = parsed.cert {
+        let cert_path = output_dir.join(format!("{base_name}.crt"));
+        let cert_pem = cert.to_pem()
+            .context("Failed to convert certificate to PEM format")?;
+
+        let mut cert_file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&cert_path)
+            .with_context(|| format!("Failed to create certificate file: '{}'", cert_path.display()))?;
+
+        cert_file
+            .write_all(&cert_pem)
+            .with_context(|| format!("Failed to write certificate file: '{}'", cert_path.display()))?;
+
+        println!("Extracted certificate: {}", cert_path.display());
+    }
+
+    if let Some(ca_stack) = parsed.ca {
+        for (i, ca_cert) in ca_stack.iter().enumerate() {
+            let ca_path = output_dir.join(format!("{base_name}-ca-{}.crt", i.checked_add(1).ok_or(anyhow!("Index overflow"))?));
+            let ca_pem = ca_cert.to_pem()
+                .context("Failed to convert CA certificate to PEM format")?;
+
+            let mut ca_file = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&ca_path)
+                .with_context(|| format!("Failed to create CA certificate file: '{}'", ca_path.display()))?;
+
+            ca_file
+                .write_all(&ca_pem)
+                .with_context(|| format!("Failed to write CA certificate file: '{}'", ca_path.display()))?;
+
+            println!("Extracted CA certificate: {}", ca_path.display());
+        }
+    }
+
+    Ok(())
+}
+
+/// Parses the content of a YAML template file and extends the certificates vector.
+///
+/// # Errors
+///
+/// Returns an error if the content is not valid YAML or doesn't match the expected schema.
 fn extend_certificates_from_contents(
     certificates: &mut Vec<Certificate>,
     contents: &str,
@@ -129,137 +450,25 @@ fn extend_certificates_from_contents(
     Ok(())
 }
 
-/// Performs the main actions
+/// Generates a new RSA public/private key pair with the specified size.
 ///
 /// # Errors
 ///
-/// Can fail.
-pub fn run(config: Config) -> Result<()> {
-    for bundle in config.bundles {
-        let name = bundle
-            .private_key_file
-            .file_stem()
-            .ok_or(anyhow!("Invalid file name"))?
-            .to_str()
-            .ok_or(anyhow!("Invalid file name"))?;
-        println!("Bundle: {}", &name);
-
-        let pkey = &bundle.private_key_file;
-        let pkey = fs::read_to_string(pkey)
-            .context("Failed to read .key file")?
-            .into_bytes();
-
-        let passphrase = Passphrase::from_tty()?;
-
-        // TODO: Test if pkey is a valid PEM
-        let pkey =
-            PKey::private_key_from_pem_passphrase(&pkey, &passphrase.value.clone().into_bytes())
-                .context("Failed to read private key. Maybe wrong password or bad .key file")?;
-
-        let cert = bundle.private_key_file.with_extension("crt");
-        let cert = fs::read_to_string(cert.clone())
-            .context(format!("Missing crt file: '{}'", &cert.display()))?
-            .into_bytes();
-
-        let cert = X509::from_pem(&cert)?;
-
-        let mut builder = Pkcs12::builder();
-
-        builder.name(name);
-        builder.pkey(&pkey);
-        builder.cert(&cert);
-
-        let p12 = builder.build2(&passphrase.value)?;
-
-        let p12_path = bundle.private_key_file.with_extension("p12");
-        let mut p12_file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&p12_path)
-            .with_context(|| format!("Failed to open file: '{}'", p12_path.display()))?;
-
-        p12_file
-            .write_all(&p12.to_der()?)
-            .with_context(|| format!("Failed to write file: '{}'", p12_path.display()))?;
-    }
-
-    for request in config.certificates {
-        println!("New certificate: '{}'", request.common_name);
-        let passphrase = Passphrase::new_from_tty()?;
-
-        let key_pair = new_key_pair(&request)?;
-
-        let mut key_file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(request.common_name.clone() + ".key")
-            .context("Failed to open key file")?;
-        key_file
-            .write_all(
-                &key_pair
-                    .private_key_to_pem_pkcs8_passphrase(
-                        Cipher::aes_256_cbc(),
-                        &passphrase.value.into_bytes(),
-                    )
-                    .context("Failed to convert private key to PEM format")?,
-            )
-            .context("Failed to write key file")?;
-
-        if request.self_signed {
-            let cert = new_self_signed_certificate(&request, &key_pair)?;
-
-            let mut cert_file = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(request.common_name.clone() + ".crt")
-                .context("Failed to open certificate file")?;
-            cert_file
-                .write_all(
-                    &cert
-                        .to_pem()
-                        .context("Failed to convert certificate to PEM format")?,
-                )
-                .context("Failed to write certificate file")?;
-
-            // TODO: Make this --verbose
-            // print(&cert.to_text()?)?;
-        } else {
-            let csr = new_csr(&request, &key_pair)?;
-
-            let mut csr_file = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(request.common_name.clone() + ".csr")
-                .context("Failed to open CSR file")?;
-            csr_file
-                .write_all(
-                    &csr.to_pem()
-                        .context("Failed to convert CSR to PEM format")?,
-                )
-                .context("Failed to write CSR file")?;
-
-            // TODO: Make this --verbose
-            // print(&csr.to_text()?)?;
-        }
-
-        println!(); // visually separate multiple requests
-    }
-
-    Ok(())
-}
-
-/// Generates a new RSA public/private key pair with the specified size.
-fn new_key_pair(cert: &Certificate) -> Result<PKey<Private>, ErrorStack> {
+/// Returns an error if key generation fails.
+fn generate_key_pair(cert: &Certificate) -> Result<PKey<Private>, ErrorStack> {
     let rsa = Rsa::generate(cert.key_size_bits)?;
     let key_pair = PKey::from_rsa(rsa)?;
     Ok(key_pair)
 }
 
+/// Builds an X.509 distinguished name from certificate information.
+///
+/// # Errors
+///
+/// Returns an error if name building fails.
 fn build_x509_name(cert: &Certificate) -> Result<X509Name, ErrorStack> {
     let mut x509_name = X509NameBuilder::new()?;
 
-    // The order of the calls matter.
-    // This is reversed when opening the certificate on Windows.
     x509_name.append_entry_by_text("C", &cert.country)?;
     x509_name.append_entry_by_text("ST", &cert.state)?;
     x509_name.append_entry_by_text("L", &cert.locality)?;
@@ -269,8 +478,18 @@ fn build_x509_name(cert: &Certificate) -> Result<X509Name, ErrorStack> {
     Ok(x509_name.build())
 }
 
-/// Creates a new self-signed certificate which expires after 1 year.
-fn new_self_signed_certificate(
+/// Creates a new self-signed X.509 certificate valid for 366 days.
+///
+/// The certificate includes:
+/// - Subject Alternative Name matching the common name
+/// - Subject Key Identifier
+/// - Authority Key Identifier
+/// - Basic Constraints (CA:TRUE)
+///
+/// # Errors
+///
+/// Returns an error if certificate generation fails.
+fn generate_self_signed_certificate(
     cert: &Certificate,
     key_pair: &PKey<Private>,
 ) -> Result<X509, ErrorStack> {
@@ -279,7 +498,7 @@ fn new_self_signed_certificate(
     let mut builder = X509::builder()?;
 
     builder.set_version(2)?;
-    let serial_number = new_serial_number()?;
+    let serial_number = generate_serial_number()?;
 
     builder.set_serial_number(&serial_number)?;
     builder.set_issuer_name(&x509_name)?;
@@ -312,19 +531,30 @@ fn new_self_signed_certificate(
     Ok(builder.build())
 }
 
-/// Generates a new certificate serial number.
-fn new_serial_number() -> Result<Asn1Integer, ErrorStack> {
+/// Generates a random certificate serial number (160 bits).
+///
+/// # Errors
+///
+/// Returns an error if random number generation fails.
+fn generate_serial_number() -> Result<Asn1Integer, ErrorStack> {
     let mut serial = BigNum::new()?;
     serial.rand(159, MsbOption::MAYBE_ZERO, false)?;
     serial.to_asn1_integer()
 }
 
-/// Makes a new certificate signing request with the given private key
-fn new_csr(cert: &Certificate, key_pair: &PKey<Private>) -> Result<X509Req, ErrorStack> {
+/// Creates a new certificate signing request (CSR) with the given private key.
+///
+/// The CSR includes:
+/// - Subject information from the certificate template
+/// - Subject Alternative Name matching the common name
+///
+/// # Errors
+///
+/// Returns an error if CSR generation fails.
+fn generate_csr(cert: &Certificate, key_pair: &PKey<Private>) -> Result<X509Req, ErrorStack> {
     let mut builder = X509Req::builder()?;
 
     builder.set_pubkey(key_pair)?;
-    //builder.set_version(2)?;
 
     let x509_name = build_x509_name(cert)?;
     builder.set_subject_name(&x509_name)?;
@@ -343,30 +573,117 @@ fn new_csr(cert: &Certificate, key_pair: &PKey<Private>) -> Result<X509Req, Erro
     Ok(req)
 }
 
-// TODO: Useful for --verbose or a 'show' command to read existing certificate files
-// print(&csr.to_text()?)?;
-// /// Prints the raw certificate data.
-// use std::str::Utf8Error;
-// fn print(c: &[u8]) -> Result<(), Utf8Error> {
-//     print!("{}", str::from_utf8(c)?);
-//     Ok(())
-// }
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn config() {
-        // let args = Args {
-        //     file_path: Some(vec![PathBuf::new()]),
-        //     bundle_path: Some(vec![PathBuf::new()]),
-        // };
-        // let config = Config::build(args)?;
-        let _expected = Config {
-            certificates: Vec::new(),
-            bundles: Vec::new(),
+    fn test_extend_certificates_from_contents() -> Result<()> {
+        let yaml = r#"
+- common_name: "test.example.com"
+  organization: "Test Org"
+  locality: "Test City"
+  state: "Test State"
+  country: "US"
+  key_size_bits: 2048
+  self_signed: true
+"#;
+        let mut certificates = Vec::new();
+        extend_certificates_from_contents(&mut certificates, yaml)?;
+
+        assert_eq!(certificates.len(), 1);
+        assert_eq!(certificates[0].common_name, "test.example.com");
+        assert_eq!(certificates[0].organization, "Test Org");
+        assert_eq!(certificates[0].key_size_bits, 2048);
+        assert!(certificates[0].self_signed);
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_generate_key_pair() -> Result<()> {
+        let cert = Certificate {
+            common_name: "test.example.com".to_string(),
+            organization: "Test Org".to_string(),
+            locality: "Test City".to_string(),
+            state: "Test State".to_string(),
+            country: "US".to_string(),
+            key_size_bits: 2048,
+            self_signed: true,
         };
-        // assert_eq!(config, expected);
+
+        let key_pair = generate_key_pair(&cert)?;
+        assert_eq!(key_pair.bits(), 2048);
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_build_x509_name() -> Result<()> {
+        let cert = Certificate {
+            common_name: "test.example.com".to_string(),
+            organization: "Test Org".to_string(),
+            locality: "Test City".to_string(),
+            state: "Test State".to_string(),
+            country: "US".to_string(),
+            key_size_bits: 2048,
+            self_signed: true,
+        };
+
+        let name = build_x509_name(&cert)?;
+        let entries: Vec<_> = name.entries().collect();
+
+        assert_eq!(entries.len(), 5);
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_generate_serial_number() -> Result<()> {
+        let serial = generate_serial_number()?;
+        assert!(serial.to_bn()?.num_bits() <= 160);
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_generate_self_signed_certificate() -> Result<()> {
+        let cert = Certificate {
+            common_name: "test.example.com".to_string(),
+            organization: "Test Org".to_string(),
+            locality: "Test City".to_string(),
+            state: "Test State".to_string(),
+            country: "US".to_string(),
+            key_size_bits: 2048,
+            self_signed: true,
+        };
+
+        let key_pair = generate_key_pair(&cert)?;
+        let x509 = generate_self_signed_certificate(&cert, &key_pair)?;
+
+        assert_eq!(x509.version(), 2);
+        assert!(x509.public_key()?.public_eq(&key_pair));
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_generate_csr() -> Result<()> {
+        let cert = Certificate {
+            common_name: "test.example.com".to_string(),
+            organization: "Test Org".to_string(),
+            locality: "Test City".to_string(),
+            state: "Test State".to_string(),
+            country: "US".to_string(),
+            key_size_bits: 2048,
+            self_signed: false,
+        };
+
+        let key_pair = generate_key_pair(&cert)?;
+        let csr = generate_csr(&cert, &key_pair)?;
+
+        assert!(csr.public_key()?.public_eq(&key_pair));
+
+        Ok(())
     }
 }
