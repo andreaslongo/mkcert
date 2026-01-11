@@ -33,6 +33,8 @@ struct Certificate {
     country: String,
     key_size_bits: u32,
     self_signed: bool,
+    #[serde(default)]
+    subject_alternative_names: Vec<String>,
 }
 
 /// Represents a passphrase obtained from user input.
@@ -117,7 +119,7 @@ pub fn create_certificates(files: Vec<PathBuf>) -> Result<()> {
 
         let key_pair = generate_key_pair(&request)?;
 
-        let key_file_path = PathBuf::from(&request.common_name).with_extension("key");
+        let key_file_path = PathBuf::from(format!("{}.key", &request.common_name));
         let mut key_file = OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -137,7 +139,7 @@ pub fn create_certificates(files: Vec<PathBuf>) -> Result<()> {
         if request.self_signed {
             let cert = generate_self_signed_certificate(&request, &key_pair)?;
 
-            let cert_file_path = PathBuf::from(&request.common_name).with_extension("crt");
+            let cert_file_path = PathBuf::from(format!("{}.crt", &request.common_name));
             let mut cert_file = OpenOptions::new()
                 .write(true)
                 .create_new(true)
@@ -163,7 +165,7 @@ pub fn create_certificates(files: Vec<PathBuf>) -> Result<()> {
         } else {
             let csr = generate_csr(&request, &key_pair)?;
 
-            let csr_file_path = PathBuf::from(&request.common_name).with_extension("csr");
+            let csr_file_path = PathBuf::from(format!("{}.csr", &request.common_name));
             let mut csr_file = OpenOptions::new()
                 .write(true)
                 .create_new(true)
@@ -517,6 +519,52 @@ pub fn check_key_matches_certificate(key_file: &Path, cert_file: &Path) -> Resul
     }
 }
 
+/// Checks if a private key matches a certificate signing request.
+///
+/// This function verifies that a given private key file corresponds to a CSR
+/// file by comparing their public keys. The user will be prompted for the private
+/// key's passphrase if it is encrypted.
+///
+/// # Errors
+///
+/// Returns an error if:
+/// - The key file cannot be read or is invalid
+/// - The CSR file cannot be read or is invalid
+/// - The passphrase is incorrect
+/// - The public keys cannot be extracted or compared
+///
+/// # Examples
+///
+/// ```no_run
+/// use std::path::Path;
+/// use mkcert::check_key_matches_csr;
+///
+/// let key = Path::new("private.key");
+/// let csr = Path::new("request.csr");
+/// check_key_matches_csr(key, csr)?;
+/// # Ok::<(), anyhow::Error>(())
+/// ```
+pub fn check_key_matches_csr(key_file: &Path, csr_file: &Path) -> Result<()> {
+    println!("Checking if key matches CSR...");
+
+    let key_pem = fs::read_to_string(key_file)
+        .with_context(|| format!("Failed to read key file: '{}'", key_file.display()))?;
+
+    let passphrase = Passphrase::from_tty()?;
+
+    let csr_pem = fs::read_to_string(csr_file)
+        .with_context(|| format!("Failed to read CSR file: '{}'", csr_file.display()))?;
+
+    let matches = verify_key_matches_csr_pem(&key_pem, &csr_pem, passphrase.value.as_bytes())?;
+
+    if matches {
+        println!("✓ Success: The private key matches the CSR.");
+        Ok(())
+    } else {
+        bail!("The private key does NOT match the CSR.");
+    }
+}
+
 /// Verifies if a private key PEM matches a certificate PEM by comparing public keys.
 ///
 /// # Errors
@@ -542,6 +590,28 @@ fn verify_key_matches_certificate_pem(
         .context("Failed to extract public key from certificate")?;
 
     Ok(pkey.public_eq(&cert_pubkey))
+}
+
+/// Verifies if a private key PEM matches a CSR PEM by comparing public keys.
+///
+/// # Errors
+///
+/// Returns an error if:
+/// - The key PEM is invalid
+/// - The CSR PEM is invalid
+/// - The passphrase is incorrect
+/// - The public keys cannot be extracted or compared
+fn verify_key_matches_csr_pem(key_pem: &str, csr_pem: &str, passphrase: &[u8]) -> Result<bool> {
+    let pkey = PKey::private_key_from_pem_passphrase(key_pem.as_bytes(), passphrase)
+        .context("Failed to read private key. Check passphrase and key file")?;
+
+    let csr = X509Req::from_pem(csr_pem.as_bytes()).context("Failed to parse CSR from PEM")?;
+
+    let csr_pubkey = csr
+        .public_key()
+        .context("Failed to extract public key from CSR")?;
+
+    Ok(pkey.public_eq(&csr_pubkey))
 }
 
 /// Prints the content of a certificate in plaintext format.
@@ -758,11 +828,12 @@ fn generate_self_signed_certificate(
     builder.set_subject_name(&x509_name)?;
     builder.set_pubkey(key_pair)?;
 
-    builder.append_extension(
-        SubjectAlternativeName::new()
-            .dns(&cert.common_name)
-            .build(&builder.x509v3_context(None, None))?,
-    )?;
+    let mut san_builder = SubjectAlternativeName::new();
+    san_builder.dns(&cert.common_name);
+    for san in &cert.subject_alternative_names {
+        san_builder.dns(san);
+    }
+    builder.append_extension(san_builder.build(&builder.x509v3_context(None, None))?)?;
 
     let subject_key_identifier =
         SubjectKeyIdentifier::new().build(&builder.x509v3_context(None, None))?;
@@ -809,11 +880,12 @@ fn generate_csr(cert: &Certificate, key_pair: &PKey<Private>) -> Result<X509Req,
     builder.set_subject_name(&x509_name)?;
 
     let mut extensions = Stack::new()?;
-    extensions.push(
-        SubjectAlternativeName::new()
-            .dns(&cert.common_name)
-            .build(&builder.x509v3_context(None))?,
-    )?;
+    let mut san_builder = SubjectAlternativeName::new();
+    san_builder.dns(&cert.common_name);
+    for san in &cert.subject_alternative_names {
+        san_builder.dns(san);
+    }
+    extensions.push(san_builder.build(&builder.x509v3_context(None))?)?;
     builder.add_extensions(&extensions)?;
 
     builder.sign(key_pair, MessageDigest::sha256())?;
@@ -868,6 +940,7 @@ mod tests {
             country: "US".to_string(),
             key_size_bits: 2048,
             self_signed: true,
+            subject_alternative_names: Vec::new(),
         };
 
         let key_pair = generate_key_pair(&cert)?;
@@ -886,6 +959,7 @@ mod tests {
             country: "US".to_string(),
             key_size_bits: 2048,
             self_signed: true,
+            subject_alternative_names: Vec::new(),
         };
 
         let name = build_x509_name(&cert)?;
@@ -914,6 +988,7 @@ mod tests {
             country: "US".to_string(),
             key_size_bits: 2048,
             self_signed: true,
+            subject_alternative_names: Vec::new(),
         };
 
         let key_pair = generate_key_pair(&cert)?;
@@ -935,6 +1010,7 @@ mod tests {
             country: "US".to_string(),
             key_size_bits: 2048,
             self_signed: false,
+            subject_alternative_names: Vec::new(),
         };
 
         let key_pair = generate_key_pair(&cert)?;
@@ -958,6 +1034,7 @@ mod tests {
             country: "US".to_string(),
             key_size_bits: 2048,
             self_signed: true,
+            subject_alternative_names: Vec::new(),
         };
 
         let key_pair = generate_key_pair(&cert_spec)?;
@@ -983,6 +1060,7 @@ mod tests {
             country: "US".to_string(),
             key_size_bits: 2048,
             self_signed: false,
+            subject_alternative_names: Vec::new(),
         };
 
         let key_pair = generate_key_pair(&cert_spec)?;
@@ -1051,6 +1129,7 @@ mod tests {
             country: "US".to_string(),
             key_size_bits: 2048,
             self_signed: true,
+            subject_alternative_names: Vec::new(),
         };
 
         let key_pair = generate_key_pair(&cert_spec)?;
@@ -1082,6 +1161,7 @@ mod tests {
             country: "US".to_string(),
             key_size_bits: 2048,
             self_signed: true,
+            subject_alternative_names: Vec::new(),
         };
 
         let key_pair1 = generate_key_pair(&cert_spec)?;
@@ -1114,6 +1194,7 @@ mod tests {
             country: "US".to_string(),
             key_size_bits: 2048,
             self_signed: true,
+            subject_alternative_names: Vec::new(),
         };
 
         let key_pair = generate_key_pair(&cert_spec)?;
@@ -1143,6 +1224,7 @@ mod tests {
             country: "US".to_string(),
             key_size_bits: 2048,
             self_signed: true,
+            subject_alternative_names: Vec::new(),
         };
 
         let key_pair = generate_key_pair(&cert_spec)?;
@@ -1172,6 +1254,7 @@ mod tests {
             country: "US".to_string(),
             key_size_bits: 2048,
             self_signed: true,
+            subject_alternative_names: Vec::new(),
         };
 
         let key_pair = generate_key_pair(&cert_spec)?;
@@ -1190,6 +1273,324 @@ mod tests {
         );
 
         assert!(result.is_err());
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_verify_key_matches_csr_pem_success() -> Result<()> {
+        let cert_spec = Certificate {
+            common_name: "test.example.com".to_string(),
+            organization: "Test Org".to_string(),
+            locality: "Test City".to_string(),
+            state: "Test State".to_string(),
+            country: "US".to_string(),
+            key_size_bits: 2048,
+            self_signed: false,
+            subject_alternative_names: Vec::new(),
+        };
+
+        let key_pair = generate_key_pair(&cert_spec)?;
+        let csr = generate_csr(&cert_spec, &key_pair)?;
+
+        let passphrase = b"testpassphrase";
+        let key_pem =
+            key_pair.private_key_to_pem_pkcs8_passphrase(Cipher::aes_256_cbc(), passphrase)?;
+        let csr_pem = csr.to_pem()?;
+
+        let result = verify_key_matches_csr_pem(
+            std::str::from_utf8(&key_pem)?,
+            std::str::from_utf8(&csr_pem)?,
+            passphrase,
+        )?;
+
+        assert!(result);
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_verify_key_matches_csr_pem_mismatch() -> Result<()> {
+        let cert_spec = Certificate {
+            common_name: "test.example.com".to_string(),
+            organization: "Test Org".to_string(),
+            locality: "Test City".to_string(),
+            state: "Test State".to_string(),
+            country: "US".to_string(),
+            key_size_bits: 2048,
+            self_signed: false,
+            subject_alternative_names: Vec::new(),
+        };
+
+        let key_pair1 = generate_key_pair(&cert_spec)?;
+        let key_pair2 = generate_key_pair(&cert_spec)?;
+        let csr = generate_csr(&cert_spec, &key_pair1)?;
+
+        let passphrase = b"testpassphrase";
+        let key_pem =
+            key_pair2.private_key_to_pem_pkcs8_passphrase(Cipher::aes_256_cbc(), passphrase)?;
+        let csr_pem = csr.to_pem()?;
+
+        let result = verify_key_matches_csr_pem(
+            std::str::from_utf8(&key_pem)?,
+            std::str::from_utf8(&csr_pem)?,
+            passphrase,
+        )?;
+
+        assert!(!result);
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_verify_key_matches_csr_pem_invalid_key() -> Result<()> {
+        let cert_spec = Certificate {
+            common_name: "test.example.com".to_string(),
+            organization: "Test Org".to_string(),
+            locality: "Test City".to_string(),
+            state: "Test State".to_string(),
+            country: "US".to_string(),
+            key_size_bits: 2048,
+            self_signed: false,
+            subject_alternative_names: Vec::new(),
+        };
+
+        let key_pair = generate_key_pair(&cert_spec)?;
+        let csr = generate_csr(&cert_spec, &key_pair)?;
+
+        let passphrase = b"testpassphrase";
+        let csr_pem = csr.to_pem()?;
+
+        let result =
+            verify_key_matches_csr_pem("invalid key pem", std::str::from_utf8(&csr_pem)?, passphrase);
+
+        assert!(result.is_err());
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_verify_key_matches_csr_pem_invalid_csr() -> Result<()> {
+        let cert_spec = Certificate {
+            common_name: "test.example.com".to_string(),
+            organization: "Test Org".to_string(),
+            locality: "Test City".to_string(),
+            state: "Test State".to_string(),
+            country: "US".to_string(),
+            key_size_bits: 2048,
+            self_signed: false,
+            subject_alternative_names: Vec::new(),
+        };
+
+        let key_pair = generate_key_pair(&cert_spec)?;
+
+        let passphrase = b"testpassphrase";
+        let key_pem =
+            key_pair.private_key_to_pem_pkcs8_passphrase(Cipher::aes_256_cbc(), passphrase)?;
+
+        let result = verify_key_matches_csr_pem(
+            std::str::from_utf8(&key_pem)?,
+            "invalid csr pem",
+            passphrase,
+        );
+
+        assert!(result.is_err());
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_verify_key_matches_csr_pem_wrong_passphrase() -> Result<()> {
+        let cert_spec = Certificate {
+            common_name: "test.example.com".to_string(),
+            organization: "Test Org".to_string(),
+            locality: "Test City".to_string(),
+            state: "Test State".to_string(),
+            country: "US".to_string(),
+            key_size_bits: 2048,
+            self_signed: false,
+            subject_alternative_names: Vec::new(),
+        };
+
+        let key_pair = generate_key_pair(&cert_spec)?;
+        let csr = generate_csr(&cert_spec, &key_pair)?;
+
+        let passphrase = b"testpassphrase";
+        let wrong_passphrase = b"wrongpassphrase";
+        let key_pem =
+            key_pair.private_key_to_pem_pkcs8_passphrase(Cipher::aes_256_cbc(), passphrase)?;
+        let csr_pem = csr.to_pem()?;
+
+        let result = verify_key_matches_csr_pem(
+            std::str::from_utf8(&key_pem)?,
+            std::str::from_utf8(&csr_pem)?,
+            wrong_passphrase,
+        );
+
+        assert!(result.is_err());
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_generate_certificate_with_multiple_sans() -> Result<()> {
+        let cert_spec = Certificate {
+            common_name: "test.example.com".to_string(),
+            organization: "Test Org".to_string(),
+            locality: "Test City".to_string(),
+            state: "Test State".to_string(),
+            country: "US".to_string(),
+            key_size_bits: 2048,
+            self_signed: true,
+            subject_alternative_names: vec![
+                "www.example.com".to_string(),
+                "api.example.com".to_string(),
+            ],
+        };
+
+        let key_pair = generate_key_pair(&cert_spec)?;
+        let cert = generate_self_signed_certificate(&cert_spec, &key_pair)?;
+
+        assert!(cert.public_key()?.public_eq(&key_pair));
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_generate_csr_with_multiple_sans() -> Result<()> {
+        let cert_spec = Certificate {
+            common_name: "test.example.com".to_string(),
+            organization: "Test Org".to_string(),
+            locality: "Test City".to_string(),
+            state: "Test State".to_string(),
+            country: "US".to_string(),
+            key_size_bits: 2048,
+            self_signed: false,
+            subject_alternative_names: vec![
+                "www.example.com".to_string(),
+                "api.example.com".to_string(),
+            ],
+        };
+
+        let key_pair = generate_key_pair(&cert_spec)?;
+        let csr = generate_csr(&cert_spec, &key_pair)?;
+
+        assert!(csr.public_key()?.public_eq(&key_pair));
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_generate_wildcard_certificate() -> Result<()> {
+        let cert_spec = Certificate {
+            common_name: "*.example.com".to_string(),
+            organization: "Test Org".to_string(),
+            locality: "Test City".to_string(),
+            state: "Test State".to_string(),
+            country: "US".to_string(),
+            key_size_bits: 2048,
+            self_signed: true,
+            subject_alternative_names: Vec::new(),
+        };
+
+        let key_pair = generate_key_pair(&cert_spec)?;
+        let cert = generate_self_signed_certificate(&cert_spec, &key_pair)?;
+
+        assert!(cert.public_key()?.public_eq(&key_pair));
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_generate_wildcard_csr() -> Result<()> {
+        let cert_spec = Certificate {
+            common_name: "*.example.com".to_string(),
+            organization: "Test Org".to_string(),
+            locality: "Test City".to_string(),
+            state: "Test State".to_string(),
+            country: "US".to_string(),
+            key_size_bits: 2048,
+            self_signed: false,
+            subject_alternative_names: Vec::new(),
+        };
+
+        let key_pair = generate_key_pair(&cert_spec)?;
+        let csr = generate_csr(&cert_spec, &key_pair)?;
+
+        assert!(csr.public_key()?.public_eq(&key_pair));
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_wildcard_with_multiple_sans() -> Result<()> {
+        let cert_spec = Certificate {
+            common_name: "*.example.com".to_string(),
+            organization: "Test Org".to_string(),
+            locality: "Test City".to_string(),
+            state: "Test State".to_string(),
+            country: "US".to_string(),
+            key_size_bits: 2048,
+            self_signed: true,
+            subject_alternative_names: vec![
+                "example.com".to_string(),
+                "*.api.example.com".to_string(),
+            ],
+        };
+
+        let key_pair = generate_key_pair(&cert_spec)?;
+        let cert = generate_self_signed_certificate(&cert_spec, &key_pair)?;
+
+        assert!(cert.public_key()?.public_eq(&key_pair));
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_extend_certificates_with_sans() -> Result<()> {
+        let yaml = r#"
+- common_name: "test.example.com"
+  organization: "Test Org"
+  locality: "Test City"
+  state: "Test State"
+  country: "US"
+  key_size_bits: 2048
+  self_signed: true
+  subject_alternative_names:
+    - "www.example.com"
+    - "api.example.com"
+"#;
+        let mut certificates = Vec::new();
+        extend_certificates_from_contents(&mut certificates, yaml)?;
+
+        assert_eq!(certificates.len(), 1);
+        let cert = certificates.first().context("no first")?;
+        assert_eq!(cert.common_name, "test.example.com");
+        assert_eq!(cert.subject_alternative_names.len(), 2);
+        assert_eq!(cert.subject_alternative_names[0], "www.example.com");
+        assert_eq!(cert.subject_alternative_names[1], "api.example.com");
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_extend_certificates_without_sans() -> Result<()> {
+        let yaml = r#"
+- common_name: "test.example.com"
+  organization: "Test Org"
+  locality: "Test City"
+  state: "Test State"
+  country: "US"
+  key_size_bits: 2048
+  self_signed: true
+"#;
+        let mut certificates = Vec::new();
+        extend_certificates_from_contents(&mut certificates, yaml)?;
+
+        assert_eq!(certificates.len(), 1);
+        let cert = certificates.first().context("no first")?;
+        assert_eq!(cert.common_name, "test.example.com");
+        assert_eq!(cert.subject_alternative_names.len(), 0);
 
         Ok(())
     }

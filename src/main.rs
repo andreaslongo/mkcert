@@ -21,9 +21,14 @@ fn main() -> Result<()> {
         Command::Extract { p12, output_dir } => {
             mkcert::extract_from_p12(&p12, output_dir.as_deref())?;
         }
-        Command::Check { key, crt } => {
-            mkcert::check_key_matches_certificate(&key, &crt)?;
-        }
+        Command::Check { subcommand } => match subcommand {
+            CheckSubcommand::Crt { key, crt } => {
+                mkcert::check_key_matches_certificate(&key, &crt)?;
+            }
+            CheckSubcommand::Csr { key, csr } => {
+                mkcert::check_key_matches_csr(&key, &csr)?;
+            }
+        },
         Command::Show { subcommand } => match subcommand {
             ShowSubcommand::Crt { file } => {
                 mkcert::print_certificate(&file)?;
@@ -91,8 +96,22 @@ enum Command {
         #[arg(long)]
         output_dir: Option<PathBuf>,
     },
-    /// Check if a private key matches a certificate
+    /// Check if a private key matches a certificate or CSR
     Check {
+        #[command(subcommand)]
+        subcommand: CheckSubcommand,
+    },
+    /// Show the content of a certificate or CSR in plaintext
+    Show {
+        #[command(subcommand)]
+        subcommand: ShowSubcommand,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum CheckSubcommand {
+    /// Check if a private key matches a certificate
+    Crt {
         /// Private key file (.key)
         #[arg(long)]
         key: PathBuf,
@@ -100,10 +119,14 @@ enum Command {
         #[arg(long)]
         crt: PathBuf,
     },
-    /// Show the content of a certificate or CSR in plaintext
-    Show {
-        #[command(subcommand)]
-        subcommand: ShowSubcommand,
+    /// Check if a private key matches a CSR
+    Csr {
+        /// Private key file (.key)
+        #[arg(long)]
+        key: PathBuf,
+        /// Certificate signing request file (.csr)
+        #[arg(long)]
+        csr: PathBuf,
     },
 }
 

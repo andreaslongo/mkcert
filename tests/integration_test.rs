@@ -350,17 +350,72 @@ fn check_missing_args() {
         .assert()
         .failure()
         .code(2)
-        .stderr(predicate::str::contains("required"));
+        .stderr(predicate::str::contains("Usage:"));
 }
 
 #[test]
 fn check_nonexistent_key() {
     cmd()
         .arg("check")
+        .arg("crt")
         .arg("--key")
         .arg("nonexistent.key")
         .arg("--crt")
         .arg("nonexistent.crt")
+        .assert()
+        .failure()
+        .code(1)
+        .stderr(predicate::str::contains("Failed to read key file"));
+}
+
+#[test]
+fn check_crt_help() {
+    cmd()
+        .arg("check")
+        .arg("crt")
+        .arg("--help")
+        .assert()
+        .success()
+        .stderr(predicate::str::is_empty())
+        .stdout(predicate::str::contains(
+            "Check if a private key matches a certificate",
+        ));
+}
+
+#[test]
+fn check_csr_help() {
+    cmd()
+        .arg("check")
+        .arg("csr")
+        .arg("--help")
+        .assert()
+        .success()
+        .stderr(predicate::str::is_empty())
+        .stdout(predicate::str::contains(
+            "Check if a private key matches a CSR",
+        ));
+}
+
+#[test]
+fn check_csr_missing_args() {
+    cmd()
+        .arg("check")
+        .arg("csr")
+        .assert()
+        .failure()
+        .code(2)
+        .stderr(predicate::str::contains("required"));
+}
+
+#[test]
+fn check_csr_nonexistent_key() {
+    cmd()
+        .arg("check")
+        .arg("csr")
+        .arg("--key")
+        .arg("nonexistent.key")
+        .arg("--csr")
+        .arg("nonexistent.csr")
         .assert()
         .failure()
         .code(1)
