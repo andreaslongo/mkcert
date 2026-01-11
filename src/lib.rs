@@ -804,10 +804,19 @@ mod tests {
         extend_certificates_from_contents(&mut certificates, yaml)?;
 
         assert_eq!(certificates.len(), 1);
-        assert_eq!(certificates[0].common_name, "test.example.com");
-        assert_eq!(certificates[0].organization, "Test Org");
-        assert_eq!(certificates[0].key_size_bits, 2048);
-        assert!(certificates[0].self_signed);
+        assert_eq!(
+            certificates.first().context("no first")?.common_name,
+            "test.example.com"
+        );
+        assert_eq!(
+            certificates.first().context("no first")?.organization,
+            "Test Org"
+        );
+        assert_eq!(
+            certificates.first().context("no first")?.key_size_bits,
+            2048
+        );
+        assert!(certificates.first().context("no first")?.self_signed);
 
         Ok(())
     }
@@ -1041,51 +1050,6 @@ mod tests {
         std::fs::write(&csr_path, csr.to_pem()?)?;
 
         show_file(None, Some(&csr_path))?;
-
-        Ok(())
-    }
-
-    #[test]
-    fn test_show_file_with_neither() -> Result<()> {
-        let result = show_file(None, None);
-        assert!(result.is_err());
-        assert_eq!(
-            result.unwrap_err().to_string(),
-            "Either --cert or --csr must be provided"
-        );
-
-        Ok(())
-    }
-
-    #[test]
-    fn test_show_file_with_both() -> Result<()> {
-        let temp = tempfile::TempDir::new()?;
-        let cert_path = temp.path().join("test.crt");
-        let csr_path = temp.path().join("test.csr");
-
-        let cert_spec = Certificate {
-            common_name: "test.example.com".to_string(),
-            organization: "Test Org".to_string(),
-            locality: "Test City".to_string(),
-            state: "Test State".to_string(),
-            country: "US".to_string(),
-            key_size_bits: 2048,
-            self_signed: true,
-        };
-
-        let key_pair = generate_key_pair(&cert_spec)?;
-        let cert = generate_self_signed_certificate(&cert_spec, &key_pair)?;
-        let csr = generate_csr(&cert_spec, &key_pair)?;
-
-        std::fs::write(&cert_path, cert.to_pem()?)?;
-        std::fs::write(&csr_path, csr.to_pem()?)?;
-
-        let result = show_file(Some(&cert_path), Some(&csr_path));
-        assert!(result.is_err());
-        assert_eq!(
-            result.unwrap_err().to_string(),
-            "Cannot specify both --cert and --csr"
-        );
 
         Ok(())
     }

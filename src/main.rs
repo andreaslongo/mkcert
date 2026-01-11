@@ -9,11 +9,11 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
 
     match cli.command {
-        Command::Create { files } => {
-            mkcert::create_certificates(files)?;
+        Command::Create { yaml } => {
+            mkcert::create_certificates(yaml)?;
         }
-        Command::Bundle { key, cert, output } => {
-            mkcert::bundle_to_p12(&key, &cert, output.as_deref())?;
+        Command::Bundle { key, crt, output } => {
+            mkcert::bundle_to_p12(&key, &crt, output.as_deref())?;
         }
         Command::Decrypt { key, output } => {
             mkcert::decrypt_private_key(&key, &output)?;
@@ -21,8 +21,8 @@ fn main() -> Result<()> {
         Command::Extract { p12, output_dir } => {
             mkcert::extract_from_p12(&p12, output_dir.as_deref())?;
         }
-        Command::Show { cert, csr } => {
-            mkcert::show_file(cert.as_deref(), csr.as_deref())?;
+        Command::Show { crt, csr } => {
+            mkcert::show_file(crt.as_deref(), csr.as_deref())?;
         }
     }
 
@@ -49,18 +49,18 @@ struct Cli {
 enum Command {
     /// Create new certificates and private keys from YAML template files
     Create {
-        /// Certificate template file(s) (.yaml)
-        #[arg(short, long, required = true)]
-        files: Vec<PathBuf>,
+        /// Template file (.yaml)
+        #[arg(long, required = true)]
+        yaml: Vec<PathBuf>,
     },
     /// Bundle a private key and certificate into a PKCS#12 file
     Bundle {
         /// Private key file (.key)
-        #[arg(short, long)]
+        #[arg(long)]
         key: PathBuf,
         /// Certificate file (.crt)
-        #[arg(short, long)]
-        cert: PathBuf,
+        #[arg(long)]
+        crt: PathBuf,
         /// Output PKCS#12 file (.p12). If not specified, uses the key file's base name
         #[arg(short, long)]
         output: Option<PathBuf>,
@@ -68,28 +68,28 @@ enum Command {
     /// Decrypt an encrypted private key and save it unencrypted
     Decrypt {
         /// Encrypted private key file (.key)
-        #[arg(short, long)]
+        #[arg(long)]
         key: PathBuf,
-        /// Output file for decrypted private key
+        /// Output file for decrypted private key (.key)
         #[arg(short, long)]
         output: PathBuf,
     },
     /// Extract private key and certificates from a PKCS#12 file
     Extract {
         /// PKCS#12 file (.p12)
-        #[arg(short, long)]
+        #[arg(long)]
         p12: PathBuf,
         /// Output directory. If not specified, uses the current directory
-        #[arg(short, long)]
+        #[arg(long)]
         output_dir: Option<PathBuf>,
     },
     /// Show the content of a certificate or CSR in plaintext
     Show {
         /// Certificate file (.crt)
-        #[arg(short, long)]
-        cert: Option<PathBuf>,
+        #[arg(long)]
+        crt: Option<PathBuf>,
         /// Certificate signing request file (.csr)
-        #[arg(short = 's', long)]
+        #[arg(long)]
         csr: Option<PathBuf>,
     },
 }

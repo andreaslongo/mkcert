@@ -1,12 +1,10 @@
-use anyhow::{Context, Result};
-use assert_cmd::Command;
+use anyhow::Result;
+use assert_cmd::{Command, cargo::cargo_bin_cmd};
 use predicates::prelude::*;
 
 /// Helper to get a command for the mkcert binary.
 fn cmd() -> Command {
-    Command::cargo_bin("mkcert")
-        .context("Failed to find binary")
-        .unwrap()
+    cargo_bin_cmd!("mkcert")
 }
 
 #[test]
@@ -105,7 +103,7 @@ fn create_missing_file_arg() {
 fn create_invalid_yaml() {
     cmd()
         .arg("create")
-        .arg("--files")
+        .arg("--yaml")
         .arg("README.adoc")
         .assert()
         .failure()
@@ -117,7 +115,7 @@ fn create_invalid_yaml() {
 fn create_nonexistent_file() {
     cmd()
         .arg("create")
-        .arg("--files")
+        .arg("--yaml")
         .arg("nonexistent.yaml")
         .assert()
         .failure()
@@ -133,7 +131,7 @@ fn create_empty_yaml() -> Result<()> {
 
     cmd()
         .arg("create")
-        .arg("--files")
+        .arg("--yaml")
         .arg(&yaml_path)
         .current_dir(temp.path())
         .assert()
@@ -158,7 +156,7 @@ fn bundle_nonexistent_key() {
         .arg("bundle")
         .arg("--key")
         .arg("nonexistent.key")
-        .arg("--cert")
+        .arg("--crt")
         .arg("nonexistent.crt")
         .assert()
         .failure()
@@ -256,7 +254,7 @@ fn show_both_args() -> Result<()> {
 
     cmd()
         .arg("show")
-        .arg("--cert")
+        .arg("--crt")
         .arg(&cert_path)
         .arg("--csr")
         .arg(&csr_path)
@@ -274,7 +272,7 @@ fn show_both_args() -> Result<()> {
 fn show_cert_nonexistent_file() {
     cmd()
         .arg("show")
-        .arg("--cert")
+        .arg("--crt")
         .arg("nonexistent.crt")
         .assert()
         .failure()
@@ -302,7 +300,7 @@ fn show_cert_invalid_pem() -> Result<()> {
 
     cmd()
         .arg("show")
-        .arg("--cert")
+        .arg("--crt")
         .arg(&cert_path)
         .assert()
         .failure()
