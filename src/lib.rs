@@ -145,14 +145,24 @@ pub fn create_certificates(files: Vec<PathBuf>) -> Result<()> {
                 .write(true)
                 .create_new(true)
                 .open(&cert_file_path)
-                .with_context(|| format!("Failed to create certificate file: '{}'", cert_file_path.display()))?;
+                .with_context(|| {
+                    format!(
+                        "Failed to create certificate file: '{}'",
+                        cert_file_path.display()
+                    )
+                })?;
             cert_file
                 .write_all(
                     &cert
                         .to_pem()
                         .context("Failed to convert certificate to PEM format")?,
                 )
-                .with_context(|| format!("Failed to write certificate file: '{}'", cert_file_path.display()))?;
+                .with_context(|| {
+                    format!(
+                        "Failed to write certificate file: '{}'",
+                        cert_file_path.display()
+                    )
+                })?;
         } else {
             let csr = generate_csr(&request, &key_pair)?;
 
@@ -161,13 +171,17 @@ pub fn create_certificates(files: Vec<PathBuf>) -> Result<()> {
                 .write(true)
                 .create_new(true)
                 .open(&csr_file_path)
-                .with_context(|| format!("Failed to create CSR file: '{}'", csr_file_path.display()))?;
+                .with_context(|| {
+                    format!("Failed to create CSR file: '{}'", csr_file_path.display())
+                })?;
             csr_file
                 .write_all(
                     &csr.to_pem()
                         .context("Failed to convert CSR to PEM format")?,
                 )
-                .with_context(|| format!("Failed to write CSR file: '{}'", csr_file_path.display()))?;
+                .with_context(|| {
+                    format!("Failed to write CSR file: '{}'", csr_file_path.display())
+                })?;
         }
 
         println!();
@@ -203,11 +217,7 @@ pub fn create_certificates(files: Vec<PathBuf>) -> Result<()> {
 /// bundle_to_p12(key, cert, output)?;
 /// # Ok::<(), anyhow::Error>(())
 /// ```
-pub fn bundle_to_p12(
-    key_file: &Path,
-    cert_file: &Path,
-    output: Option<&Path>,
-) -> Result<()> {
+pub fn bundle_to_p12(key_file: &Path, cert_file: &Path, output: Option<&Path>) -> Result<()> {
     let name = key_file
         .file_stem()
         .ok_or(anyhow!("Invalid key file name"))?
@@ -221,21 +231,23 @@ pub fn bundle_to_p12(
 
     let passphrase = Passphrase::from_tty()?;
 
-    let pkey = PKey::private_key_from_pem_passphrase(key_pem.as_bytes(), passphrase.value.as_bytes())
-        .context("Failed to read private key. Check passphrase and key file")?;
+    let pkey =
+        PKey::private_key_from_pem_passphrase(key_pem.as_bytes(), passphrase.value.as_bytes())
+            .context("Failed to read private key. Check passphrase and key file")?;
 
     let cert_pem = fs::read_to_string(cert_file)
         .with_context(|| format!("Failed to read certificate file: '{}'", cert_file.display()))?;
 
-    let cert = X509::from_pem(cert_pem.as_bytes())
-        .context("Failed to parse certificate from PEM")?;
+    let cert =
+        X509::from_pem(cert_pem.as_bytes()).context("Failed to parse certificate from PEM")?;
 
     let mut builder = Pkcs12::builder();
     builder.name(name);
     builder.pkey(&pkey);
     builder.cert(&cert);
 
-    let p12 = builder.build2(&passphrase.value)
+    let p12 = builder
+        .build2(&passphrase.value)
         .context("Failed to build PKCS#12 bundle")?;
 
     let p12_path = output.map_or_else(|| key_file.with_extension("p12"), Path::to_path_buf);
@@ -292,10 +304,12 @@ pub fn decrypt_private_key(key_file: &Path, output: &Path) -> Result<()> {
 
     let passphrase = Passphrase::from_tty()?;
 
-    let pkey = PKey::private_key_from_pem_passphrase(key_pem.as_bytes(), passphrase.value.as_bytes())
-        .context("Failed to decrypt private key. Check passphrase and key file")?;
+    let pkey =
+        PKey::private_key_from_pem_passphrase(key_pem.as_bytes(), passphrase.value.as_bytes())
+            .context("Failed to decrypt private key. Check passphrase and key file")?;
 
-    let decrypted_pem = pkey.private_key_to_pem_pkcs8()
+    let decrypted_pem = pkey
+        .private_key_to_pem_pkcs8()
         .context("Failed to convert private key to PEM format")?;
 
     let mut output_file = OpenOptions::new()
@@ -355,7 +369,10 @@ pub fn extract_from_p12(p12_file: &Path, output_dir: Option<&Path>) -> Result<()
     let output_dir = output_dir.map_or_else(|| PathBuf::from("."), Path::to_path_buf);
 
     if !output_dir.exists() {
-        bail!("Output directory does not exist: '{}'", output_dir.display());
+        bail!(
+            "Output directory does not exist: '{}'",
+            output_dir.display()
+        );
     }
 
     let base_name = p12_file
@@ -369,15 +386,16 @@ pub fn extract_from_p12(p12_file: &Path, output_dir: Option<&Path>) -> Result<()
 
     let passphrase = Passphrase::from_tty()?;
 
-    let p12 = Pkcs12::from_der(&p12_der)
-        .context("Failed to parse PKCS#12 file")?;
+    let p12 = Pkcs12::from_der(&p12_der).context("Failed to parse PKCS#12 file")?;
 
-    let parsed = p12.parse2(&passphrase.value)
+    let parsed = p12
+        .parse2(&passphrase.value)
         .context("Failed to parse PKCS#12 file. Check passphrase")?;
 
     if let Some(pkey) = parsed.pkey {
         let key_path = output_dir.join(format!("{base_name}.key"));
-        let key_pem = pkey.private_key_to_pem_pkcs8()
+        let key_pem = pkey
+            .private_key_to_pem_pkcs8()
             .context("Failed to convert private key to PEM format")?;
 
         let mut key_file = OpenOptions::new()
@@ -395,37 +413,58 @@ pub fn extract_from_p12(p12_file: &Path, output_dir: Option<&Path>) -> Result<()
 
     if let Some(cert) = parsed.cert {
         let cert_path = output_dir.join(format!("{base_name}.crt"));
-        let cert_pem = cert.to_pem()
+        let cert_pem = cert
+            .to_pem()
             .context("Failed to convert certificate to PEM format")?;
 
         let mut cert_file = OpenOptions::new()
             .write(true)
             .create_new(true)
             .open(&cert_path)
-            .with_context(|| format!("Failed to create certificate file: '{}'", cert_path.display()))?;
+            .with_context(|| {
+                format!(
+                    "Failed to create certificate file: '{}'",
+                    cert_path.display()
+                )
+            })?;
 
-        cert_file
-            .write_all(&cert_pem)
-            .with_context(|| format!("Failed to write certificate file: '{}'", cert_path.display()))?;
+        cert_file.write_all(&cert_pem).with_context(|| {
+            format!(
+                "Failed to write certificate file: '{}'",
+                cert_path.display()
+            )
+        })?;
 
         println!("Extracted certificate: {}", cert_path.display());
     }
 
     if let Some(ca_stack) = parsed.ca {
         for (i, ca_cert) in ca_stack.iter().enumerate() {
-            let ca_path = output_dir.join(format!("{base_name}-ca-{}.crt", i.checked_add(1).ok_or(anyhow!("Index overflow"))?));
-            let ca_pem = ca_cert.to_pem()
+            let ca_path = output_dir.join(format!(
+                "{base_name}-ca-{}.crt",
+                i.checked_add(1).ok_or(anyhow!("Index overflow"))?
+            ));
+            let ca_pem = ca_cert
+                .to_pem()
                 .context("Failed to convert CA certificate to PEM format")?;
 
             let mut ca_file = OpenOptions::new()
                 .write(true)
                 .create_new(true)
                 .open(&ca_path)
-                .with_context(|| format!("Failed to create CA certificate file: '{}'", ca_path.display()))?;
+                .with_context(|| {
+                    format!(
+                        "Failed to create CA certificate file: '{}'",
+                        ca_path.display()
+                    )
+                })?;
 
-            ca_file
-                .write_all(&ca_pem)
-                .with_context(|| format!("Failed to write CA certificate file: '{}'", ca_path.display()))?;
+            ca_file.write_all(&ca_pem).with_context(|| {
+                format!(
+                    "Failed to write CA certificate file: '{}'",
+                    ca_path.display()
+                )
+            })?;
 
             println!("Extracted CA certificate: {}", ca_path.display());
         }

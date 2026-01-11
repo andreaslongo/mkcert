@@ -4,7 +4,9 @@ use predicates::prelude::*;
 
 /// Helper to get a command for the mkcert binary.
 fn cmd() -> Command {
-    Command::cargo_bin("mkcert").context("Failed to find binary").unwrap()
+    Command::cargo_bin("mkcert")
+        .context("Failed to find binary")
+        .unwrap()
 }
 
 #[test]
@@ -60,7 +62,9 @@ fn bundle_help() {
         .assert()
         .success()
         .stderr(predicate::str::is_empty())
-        .stdout(predicate::str::contains("Bundle a private key and certificate"));
+        .stdout(predicate::str::contains(
+            "Bundle a private key and certificate",
+        ));
 }
 
 #[test]
@@ -82,7 +86,9 @@ fn extract_help() {
         .assert()
         .success()
         .stderr(predicate::str::is_empty())
-        .stdout(predicate::str::contains("Extract private key and certificates"));
+        .stdout(predicate::str::contains(
+            "Extract private key and certificates",
+        ));
 }
 
 #[test]
