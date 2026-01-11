@@ -20,6 +20,7 @@ readonly local parent_dir=$(dirname ${script_dir})
 readonly local uid=1000
 readonly local gid=1000
 
+
 podman container start --attach --interactive "$(basename ${parent_dir})" 2>/dev/null || podman container run \
     --interactive \
     --name="$(basename ${parent_dir})" \
