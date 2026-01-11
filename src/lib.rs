@@ -506,20 +506,39 @@ pub fn print_certificate(cert_file: &Path) -> Result<()> {
     println!("Certificate:");
     println!("    Subject:");
     for entry in cert.subject_name().entries() {
-        let key = entry.object().nid().short_name().context("Failed to get NID short name")?;
-        let value = entry.data().as_utf8().context("Failed to convert entry data to UTF-8")?;
+        let key = entry
+            .object()
+            .nid()
+            .short_name()
+            .context("Failed to get NID short name")?;
+        let value = entry
+            .data()
+            .as_utf8()
+            .context("Failed to convert entry data to UTF-8")?;
         println!("        {key}: {value}");
     }
 
     println!("    Issuer:");
     for entry in cert.issuer_name().entries() {
-        let key = entry.object().nid().short_name().context("Failed to get NID short name")?;
-        let value = entry.data().as_utf8().context("Failed to convert entry data to UTF-8")?;
+        let key = entry
+            .object()
+            .nid()
+            .short_name()
+            .context("Failed to get NID short name")?;
+        let value = entry
+            .data()
+            .as_utf8()
+            .context("Failed to convert entry data to UTF-8")?;
         println!("        {key}: {value}");
     }
 
-    let serial = cert.serial_number().to_bn().context("Failed to convert serial number to BigNum")?;
-    let serial_hex = serial.to_hex_str().context("Failed to convert serial number to hex")?;
+    let serial = cert
+        .serial_number()
+        .to_bn()
+        .context("Failed to convert serial number to BigNum")?;
+    let serial_hex = serial
+        .to_hex_str()
+        .context("Failed to convert serial number to hex")?;
     println!("    Serial Number: {serial_hex}");
 
     let not_before = cert.not_before();
@@ -569,8 +588,15 @@ pub fn print_csr(csr_file: &Path) -> Result<()> {
     println!("Certificate Signing Request:");
     println!("    Subject:");
     for entry in csr.subject_name().entries() {
-        let key = entry.object().nid().short_name().context("Failed to get NID short name")?;
-        let value = entry.data().as_utf8().context("Failed to convert entry data to UTF-8")?;
+        let key = entry
+            .object()
+            .nid()
+            .short_name()
+            .context("Failed to get NID short name")?;
+        let value = entry
+            .data()
+            .as_utf8()
+            .context("Failed to convert entry data to UTF-8")?;
         println!("        {key}: {value}");
     }
 
