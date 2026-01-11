@@ -238,41 +238,43 @@ fn show_missing_args() {
         .arg("show")
         .assert()
         .failure()
-        .code(1)
-        .stderr(predicate::str::contains(
-            "Either --cert or --csr must be provided",
-        ));
+        .code(2)
+        .stderr(predicate::str::contains("Usage:"));
 }
 
 #[test]
-fn show_both_args() -> Result<()> {
-    let temp = tempfile::TempDir::new()?;
-    let cert_path = temp.path().join("test.crt");
-    let csr_path = temp.path().join("test.csr");
-    std::fs::write(&cert_path, "test")?;
-    std::fs::write(&csr_path, "test")?;
-
+fn show_crt_help() {
     cmd()
         .arg("show")
-        .arg("--crt")
-        .arg(&cert_path)
-        .arg("--csr")
-        .arg(&csr_path)
+        .arg("crt")
+        .arg("--help")
         .assert()
-        .failure()
-        .code(1)
-        .stderr(predicate::str::contains(
-            "Cannot specify both --cert and --csr",
+        .success()
+        .stderr(predicate::str::is_empty())
+        .stdout(predicate::str::contains(
+            "Show the content of a certificate",
         ));
-
-    Ok(())
 }
 
 #[test]
-fn show_cert_nonexistent_file() {
+fn show_csr_help() {
     cmd()
         .arg("show")
-        .arg("--crt")
+        .arg("csr")
+        .arg("--help")
+        .assert()
+        .success()
+        .stderr(predicate::str::is_empty())
+        .stdout(predicate::str::contains(
+            "Show the content of a certificate signing request",
+        ));
+}
+
+#[test]
+fn show_crt_nonexistent_file() {
+    cmd()
+        .arg("show")
+        .arg("crt")
         .arg("nonexistent.crt")
         .assert()
         .failure()
@@ -284,7 +286,7 @@ fn show_cert_nonexistent_file() {
 fn show_csr_nonexistent_file() {
     cmd()
         .arg("show")
-        .arg("--csr")
+        .arg("csr")
         .arg("nonexistent.csr")
         .assert()
         .failure()
@@ -293,14 +295,14 @@ fn show_csr_nonexistent_file() {
 }
 
 #[test]
-fn show_cert_invalid_pem() -> Result<()> {
+fn show_crt_invalid_pem() -> Result<()> {
     let temp = tempfile::TempDir::new()?;
     let cert_path = temp.path().join("invalid.crt");
     std::fs::write(&cert_path, "invalid pem data")?;
 
     cmd()
         .arg("show")
-        .arg("--crt")
+        .arg("crt")
         .arg(&cert_path)
         .assert()
         .failure()
@@ -318,7 +320,7 @@ fn show_csr_invalid_pem() -> Result<()> {
 
     cmd()
         .arg("show")
-        .arg("--csr")
+        .arg("csr")
         .arg(&csr_path)
         .assert()
         .failure()
@@ -326,4 +328,41 @@ fn show_csr_invalid_pem() -> Result<()> {
         .stderr(predicate::str::contains("Failed to parse CSR"));
 
     Ok(())
+}
+
+#[test]
+fn check_help() {
+    cmd()
+        .arg("check")
+        .arg("--help")
+        .assert()
+        .success()
+        .stderr(predicate::str::is_empty())
+        .stdout(predicate::str::contains(
+            "Check if a private key matches a certificate",
+        ));
+}
+
+#[test]
+fn check_missing_args() {
+    cmd()
+        .arg("check")
+        .assert()
+        .failure()
+        .code(2)
+        .stderr(predicate::str::contains("required"));
+}
+
+#[test]
+fn check_nonexistent_key() {
+    cmd()
+        .arg("check")
+        .arg("--key")
+        .arg("nonexistent.key")
+        .arg("--crt")
+        .arg("nonexistent.crt")
+        .assert()
+        .failure()
+        .code(1)
+        .stderr(predicate::str::contains("Failed to read key file"));
 }

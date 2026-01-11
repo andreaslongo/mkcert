@@ -21,9 +21,17 @@ fn main() -> Result<()> {
         Command::Extract { p12, output_dir } => {
             mkcert::extract_from_p12(&p12, output_dir.as_deref())?;
         }
-        Command::Show { crt, csr } => {
-            mkcert::show_file(crt.as_deref(), csr.as_deref())?;
+        Command::Check { key, crt } => {
+            mkcert::check_key_matches_certificate(&key, &crt)?;
         }
+        Command::Show { subcommand } => match subcommand {
+            ShowSubcommand::Crt { file } => {
+                mkcert::print_certificate(&file)?;
+            }
+            ShowSubcommand::Csr { file } => {
+                mkcert::print_csr(&file)?;
+            }
+        },
     }
 
     Ok(())
@@ -83,13 +91,32 @@ enum Command {
         #[arg(long)]
         output_dir: Option<PathBuf>,
     },
-    /// Show the content of a certificate or CSR in plaintext
-    Show {
+    /// Check if a private key matches a certificate
+    Check {
+        /// Private key file (.key)
+        #[arg(long)]
+        key: PathBuf,
         /// Certificate file (.crt)
         #[arg(long)]
-        crt: Option<PathBuf>,
+        crt: PathBuf,
+    },
+    /// Show the content of a certificate or CSR in plaintext
+    Show {
+        #[command(subcommand)]
+        subcommand: ShowSubcommand,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum ShowSubcommand {
+    /// Show the content of a certificate in plaintext
+    Crt {
+        /// Certificate file (.crt)
+        file: PathBuf,
+    },
+    /// Show the content of a certificate signing request in plaintext
+    Csr {
         /// Certificate signing request file (.csr)
-        #[arg(long)]
-        csr: Option<PathBuf>,
+        file: PathBuf,
     },
 }

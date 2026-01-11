@@ -470,41 +470,81 @@ pub fn extract_from_p12(p12_file: &Path, output_dir: Option<&Path>) -> Result<()
     Ok(())
 }
 
-/// Shows the content of a certificate or CSR in plaintext format.
+/// Checks if a private key matches a certificate.
 ///
-/// This function displays the contents of either a certificate (.crt) or a
-/// certificate signing request (.csr) file in a human-readable format. Exactly
-/// one of the two options must be provided.
+/// This function verifies that a given private key file corresponds to a certificate
+/// file by comparing their public keys. The user will be prompted for the private
+/// key's passphrase if it is encrypted.
 ///
 /// # Errors
 ///
 /// Returns an error if:
-/// - Neither cert nor csr is provided
-/// - Both cert and csr are provided
-/// - The file cannot be read or is invalid
+/// - The key file cannot be read or is invalid
+/// - The certificate file cannot be read or is invalid
+/// - The passphrase is incorrect
+/// - The public keys cannot be extracted or compared
 ///
 /// # Examples
 ///
 /// ```no_run
 /// use std::path::Path;
-/// use mkcert::show_file;
+/// use mkcert::check_key_matches_certificate;
 ///
-/// // Show a certificate
+/// let key = Path::new("private.key");
 /// let cert = Path::new("certificate.crt");
-/// show_file(Some(cert), None)?;
-///
-/// // Show a CSR
-/// let csr = Path::new("request.csr");
-/// show_file(None, Some(csr))?;
+/// check_key_matches_certificate(key, cert)?;
 /// # Ok::<(), anyhow::Error>(())
 /// ```
-pub fn show_file(cert: Option<&Path>, csr: Option<&Path>) -> Result<()> {
-    match (cert, csr) {
-        (Some(cert_path), None) => print_certificate(cert_path),
-        (None, Some(csr_path)) => print_csr(csr_path),
-        (None, None) => bail!("Either --cert or --csr must be provided"),
-        (Some(_), Some(_)) => bail!("Cannot specify both --cert and --csr"),
+pub fn check_key_matches_certificate(key_file: &Path, cert_file: &Path) -> Result<()> {
+    println!("Checking if key matches certificate...");
+
+    let key_pem = fs::read_to_string(key_file)
+        .with_context(|| format!("Failed to read key file: '{}'", key_file.display()))?;
+
+    let passphrase = Passphrase::from_tty()?;
+
+    let cert_pem = fs::read_to_string(cert_file)
+        .with_context(|| format!("Failed to read certificate file: '{}'", cert_file.display()))?;
+
+    let matches = verify_key_matches_certificate_pem(
+        &key_pem,
+        &cert_pem,
+        passphrase.value.as_bytes(),
+    )?;
+
+    if matches {
+        println!("✓ Success: The private key matches the certificate.");
+        Ok(())
+    } else {
+        bail!("The private key does NOT match the certificate.");
     }
+}
+
+/// Verifies if a private key PEM matches a certificate PEM by comparing public keys.
+///
+/// # Errors
+///
+/// Returns an error if:
+/// - The key PEM is invalid
+/// - The certificate PEM is invalid
+/// - The passphrase is incorrect
+/// - The public keys cannot be extracted or compared
+fn verify_key_matches_certificate_pem(
+    key_pem: &str,
+    cert_pem: &str,
+    passphrase: &[u8],
+) -> Result<bool> {
+    let pkey = PKey::private_key_from_pem_passphrase(key_pem.as_bytes(), passphrase)
+        .context("Failed to read private key. Check passphrase and key file")?;
+
+    let cert =
+        X509::from_pem(cert_pem.as_bytes()).context("Failed to parse certificate from PEM")?;
+
+    let cert_pubkey = cert
+        .public_key()
+        .context("Failed to extract public key from certificate")?;
+
+    Ok(pkey.public_eq(&cert_pubkey))
 }
 
 /// Prints the content of a certificate in plaintext format.
@@ -1005,10 +1045,7 @@ mod tests {
     }
 
     #[test]
-    fn test_show_file_with_certificate() -> Result<()> {
-        let temp = tempfile::TempDir::new()?;
-        let cert_path = temp.path().join("test.crt");
-
+    fn test_verify_key_matches_certificate_pem_success() -> Result<()> {
         let cert_spec = Certificate {
             common_name: "test.example.com".to_string(),
             organization: "Test Org".to_string(),
@@ -1022,18 +1059,26 @@ mod tests {
         let key_pair = generate_key_pair(&cert_spec)?;
         let cert = generate_self_signed_certificate(&cert_spec, &key_pair)?;
 
-        std::fs::write(&cert_path, cert.to_pem()?)?;
+        let passphrase = b"testpassphrase";
+        let key_pem = key_pair.private_key_to_pem_pkcs8_passphrase(
+            Cipher::aes_256_cbc(),
+            passphrase,
+        )?;
+        let cert_pem = cert.to_pem()?;
 
-        show_file(Some(&cert_path), None)?;
+        let result = verify_key_matches_certificate_pem(
+            std::str::from_utf8(&key_pem)?,
+            std::str::from_utf8(&cert_pem)?,
+            passphrase,
+        )?;
+
+        assert!(result);
 
         Ok(())
     }
 
     #[test]
-    fn test_show_file_with_csr() -> Result<()> {
-        let temp = tempfile::TempDir::new()?;
-        let csr_path = temp.path().join("test.csr");
-
+    fn test_verify_key_matches_certificate_pem_mismatch() -> Result<()> {
         let cert_spec = Certificate {
             common_name: "test.example.com".to_string(),
             organization: "Test Org".to_string(),
@@ -1041,16 +1086,123 @@ mod tests {
             state: "Test State".to_string(),
             country: "US".to_string(),
             key_size_bits: 2048,
-            self_signed: false,
+            self_signed: true,
         };
 
-        let key_pair = generate_key_pair(&cert_spec)?;
-        let csr = generate_csr(&cert_spec, &key_pair)?;
+        let key_pair1 = generate_key_pair(&cert_spec)?;
+        let key_pair2 = generate_key_pair(&cert_spec)?;
+        let cert = generate_self_signed_certificate(&cert_spec, &key_pair1)?;
 
-        std::fs::write(&csr_path, csr.to_pem()?)?;
+        let passphrase = b"testpassphrase";
+        let key_pem = key_pair2.private_key_to_pem_pkcs8_passphrase(
+            Cipher::aes_256_cbc(),
+            passphrase,
+        )?;
+        let cert_pem = cert.to_pem()?;
 
-        show_file(None, Some(&csr_path))?;
+        let result = verify_key_matches_certificate_pem(
+            std::str::from_utf8(&key_pem)?,
+            std::str::from_utf8(&cert_pem)?,
+            passphrase,
+        )?;
+
+        assert!(!result);
 
         Ok(())
     }
+
+    #[test]
+    fn test_verify_key_matches_certificate_pem_invalid_key() -> Result<()> {
+        let cert_spec = Certificate {
+            common_name: "test.example.com".to_string(),
+            organization: "Test Org".to_string(),
+            locality: "Test City".to_string(),
+            state: "Test State".to_string(),
+            country: "US".to_string(),
+            key_size_bits: 2048,
+            self_signed: true,
+        };
+
+        let key_pair = generate_key_pair(&cert_spec)?;
+        let cert = generate_self_signed_certificate(&cert_spec, &key_pair)?;
+
+        let passphrase = b"testpassphrase";
+        let cert_pem = cert.to_pem()?;
+
+        let result = verify_key_matches_certificate_pem(
+            "invalid key pem",
+            std::str::from_utf8(&cert_pem)?,
+            passphrase,
+        );
+
+        assert!(result.is_err());
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_verify_key_matches_certificate_pem_invalid_cert() -> Result<()> {
+        let cert_spec = Certificate {
+            common_name: "test.example.com".to_string(),
+            organization: "Test Org".to_string(),
+            locality: "Test City".to_string(),
+            state: "Test State".to_string(),
+            country: "US".to_string(),
+            key_size_bits: 2048,
+            self_signed: true,
+        };
+
+        let key_pair = generate_key_pair(&cert_spec)?;
+
+        let passphrase = b"testpassphrase";
+        let key_pem = key_pair.private_key_to_pem_pkcs8_passphrase(
+            Cipher::aes_256_cbc(),
+            passphrase,
+        )?;
+
+        let result = verify_key_matches_certificate_pem(
+            std::str::from_utf8(&key_pem)?,
+            "invalid cert pem",
+            passphrase,
+        );
+
+        assert!(result.is_err());
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_verify_key_matches_certificate_pem_wrong_passphrase() -> Result<()> {
+        let cert_spec = Certificate {
+            common_name: "test.example.com".to_string(),
+            organization: "Test Org".to_string(),
+            locality: "Test City".to_string(),
+            state: "Test State".to_string(),
+            country: "US".to_string(),
+            key_size_bits: 2048,
+            self_signed: true,
+        };
+
+        let key_pair = generate_key_pair(&cert_spec)?;
+        let cert = generate_self_signed_certificate(&cert_spec, &key_pair)?;
+
+        let passphrase = b"testpassphrase";
+        let wrong_passphrase = b"wrongpassphrase";
+        let key_pem = key_pair.private_key_to_pem_pkcs8_passphrase(
+            Cipher::aes_256_cbc(),
+            passphrase,
+        )?;
+        let cert_pem = cert.to_pem()?;
+
+        let result = verify_key_matches_certificate_pem(
+            std::str::from_utf8(&key_pem)?,
+            std::str::from_utf8(&cert_pem)?,
+            wrong_passphrase,
+        );
+
+        assert!(result.is_err());
+
+        Ok(())
+    }
+
 }

@@ -85,12 +85,67 @@ To import a .p12 file:
 . Double-click the .p12 file to import the private key and the certificate into the Windows certificate store.
 . Delete the .p12 file after a successful import.
 
+=== Checking if a key matches a certificate
+
+You can verify that a private key matches a certificate before using them together.
+This is useful to ensure you have the correct key-certificate pair.
+
+[,console]
+----
+$ mkcert check --key example.com.key --crt example.com.crt
+Checking if key matches certificate...
+Enter passphrase:
+✓ Success: The private key matches the certificate.
+----
+
+If the key does not match the certificate, an error will be displayed.
+
+=== Viewing certificate and CSR content
+
+You can view the content of certificates and certificate signing requests in a human-readable format.
+
+To view a certificate:
+
+[,console]
+----
+$ mkcert show crt example.com.crt
+Certificate:
+    Subject:
+        C: US
+        ST: California
+        ...
+----
+
+To view a certificate signing request:
+
+[,console]
+----
+$ mkcert show csr example.com.csr
+Certificate Signing Request:
+    Subject:
+        C: US
+        ST: California
+        ...
+----
+
 == Changelog
 
 All notable changes will be documented here.
 
 The format is based on https://keepachangelog.com/en/1.1.0/[Keep a Changelog],
 and this project adheres to https://semver.org/spec/v2.0.0.html[Semantic Versioning].
+
+=== [Unreleased]
+
+==== Added
+
+* New `check` command to verify if a private key matches a certificate.
+* `show` command now uses subcommands: `show crt` and `show csr` for better usability.
+
+==== Changed
+
+* The `show` command syntax has been updated from `show --crt file.crt` to `show crt file.crt`.
+* The `show` command syntax has been updated from `show --csr file.csr` to `show csr file.csr`.
 
 === [0.2.2] - 2024-07-18
 
