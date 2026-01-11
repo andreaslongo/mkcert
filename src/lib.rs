@@ -470,6 +470,43 @@ pub fn extract_from_p12(p12_file: &Path, output_dir: Option<&Path>) -> Result<()
     Ok(())
 }
 
+/// Shows the content of a certificate or CSR in plaintext format.
+///
+/// This function displays the contents of either a certificate (.crt) or a
+/// certificate signing request (.csr) file in a human-readable format. Exactly
+/// one of the two options must be provided.
+///
+/// # Errors
+///
+/// Returns an error if:
+/// - Neither cert nor csr is provided
+/// - Both cert and csr are provided
+/// - The file cannot be read or is invalid
+///
+/// # Examples
+///
+/// ```no_run
+/// use std::path::Path;
+/// use mkcert::show_file;
+///
+/// // Show a certificate
+/// let cert = Path::new("certificate.crt");
+/// show_file(Some(cert), None)?;
+///
+/// // Show a CSR
+/// let csr = Path::new("request.csr");
+/// show_file(None, Some(csr))?;
+/// # Ok::<(), anyhow::Error>(())
+/// ```
+pub fn show_file(cert: Option<&Path>, csr: Option<&Path>) -> Result<()> {
+    match (cert, csr) {
+        (Some(cert_path), None) => print_certificate(cert_path),
+        (None, Some(csr_path)) => print_csr(csr_path),
+        (None, None) => bail!("Either --cert or --csr must be provided"),
+        (Some(_), Some(_)) => bail!("Cannot specify both --cert and --csr"),
+    }
+}
+
 /// Prints the content of a certificate in plaintext format.
 ///
 /// This function reads a PEM-encoded X.509 certificate file and displays its
@@ -954,6 +991,101 @@ mod tests {
 
         let result = print_csr(&csr_path);
         assert!(result.is_err());
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_show_file_with_certificate() -> Result<()> {
+        let temp = tempfile::TempDir::new()?;
+        let cert_path = temp.path().join("test.crt");
+
+        let cert_spec = Certificate {
+            common_name: "test.example.com".to_string(),
+            organization: "Test Org".to_string(),
+            locality: "Test City".to_string(),
+            state: "Test State".to_string(),
+            country: "US".to_string(),
+            key_size_bits: 2048,
+            self_signed: true,
+        };
+
+        let key_pair = generate_key_pair(&cert_spec)?;
+        let cert = generate_self_signed_certificate(&cert_spec, &key_pair)?;
+
+        std::fs::write(&cert_path, cert.to_pem()?)?;
+
+        show_file(Some(&cert_path), None)?;
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_show_file_with_csr() -> Result<()> {
+        let temp = tempfile::TempDir::new()?;
+        let csr_path = temp.path().join("test.csr");
+
+        let cert_spec = Certificate {
+            common_name: "test.example.com".to_string(),
+            organization: "Test Org".to_string(),
+            locality: "Test City".to_string(),
+            state: "Test State".to_string(),
+            country: "US".to_string(),
+            key_size_bits: 2048,
+            self_signed: false,
+        };
+
+        let key_pair = generate_key_pair(&cert_spec)?;
+        let csr = generate_csr(&cert_spec, &key_pair)?;
+
+        std::fs::write(&csr_path, csr.to_pem()?)?;
+
+        show_file(None, Some(&csr_path))?;
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_show_file_with_neither() -> Result<()> {
+        let result = show_file(None, None);
+        assert!(result.is_err());
+        assert_eq!(
+            result.unwrap_err().to_string(),
+            "Either --cert or --csr must be provided"
+        );
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_show_file_with_both() -> Result<()> {
+        let temp = tempfile::TempDir::new()?;
+        let cert_path = temp.path().join("test.crt");
+        let csr_path = temp.path().join("test.csr");
+
+        let cert_spec = Certificate {
+            common_name: "test.example.com".to_string(),
+            organization: "Test Org".to_string(),
+            locality: "Test City".to_string(),
+            state: "Test State".to_string(),
+            country: "US".to_string(),
+            key_size_bits: 2048,
+            self_signed: true,
+        };
+
+        let key_pair = generate_key_pair(&cert_spec)?;
+        let cert = generate_self_signed_certificate(&cert_spec, &key_pair)?;
+        let csr = generate_csr(&cert_spec, &key_pair)?;
+
+        std::fs::write(&cert_path, cert.to_pem()?)?;
+        std::fs::write(&csr_path, csr.to_pem()?)?;
+
+        let result = show_file(Some(&cert_path), Some(&csr_path));
+        assert!(result.is_err());
+        assert_eq!(
+            result.unwrap_err().to_string(),
+            "Cannot specify both --cert and --csr"
+        );
 
         Ok(())
     }

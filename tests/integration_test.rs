@@ -222,55 +222,54 @@ fn extract_nonexistent_directory() -> Result<()> {
 }
 
 #[test]
-fn print_cert_help() {
+fn show_help() {
     cmd()
-        .arg("print-cert")
+        .arg("show")
         .arg("--help")
         .assert()
         .success()
         .stderr(predicate::str::is_empty())
         .stdout(predicate::str::contains(
-            "Print the content of a certificate",
+            "Show the content of a certificate or CSR",
         ));
 }
 
 #[test]
-fn print_csr_help() {
+fn show_missing_args() {
     cmd()
-        .arg("print-csr")
-        .arg("--help")
-        .assert()
-        .success()
-        .stderr(predicate::str::is_empty())
-        .stdout(predicate::str::contains(
-            "Print the content of a certificate signing request",
-        ));
-}
-
-#[test]
-fn print_cert_missing_args() {
-    cmd()
-        .arg("print-cert")
+        .arg("show")
         .assert()
         .failure()
-        .code(2)
-        .stderr(predicate::str::contains("required"));
+        .code(1)
+        .stderr(predicate::str::contains("Either --cert or --csr must be provided"));
 }
 
 #[test]
-fn print_csr_missing_args() {
+fn show_both_args() -> Result<()> {
+    let temp = tempfile::TempDir::new()?;
+    let cert_path = temp.path().join("test.crt");
+    let csr_path = temp.path().join("test.csr");
+    std::fs::write(&cert_path, "test")?;
+    std::fs::write(&csr_path, "test")?;
+
     cmd()
-        .arg("print-csr")
+        .arg("show")
+        .arg("--cert")
+        .arg(&cert_path)
+        .arg("--csr")
+        .arg(&csr_path)
         .assert()
         .failure()
-        .code(2)
-        .stderr(predicate::str::contains("required"));
+        .code(1)
+        .stderr(predicate::str::contains("Cannot specify both --cert and --csr"));
+
+    Ok(())
 }
 
 #[test]
-fn print_cert_nonexistent_file() {
+fn show_cert_nonexistent_file() {
     cmd()
-        .arg("print-cert")
+        .arg("show")
         .arg("--cert")
         .arg("nonexistent.crt")
         .assert()
@@ -280,9 +279,9 @@ fn print_cert_nonexistent_file() {
 }
 
 #[test]
-fn print_csr_nonexistent_file() {
+fn show_csr_nonexistent_file() {
     cmd()
-        .arg("print-csr")
+        .arg("show")
         .arg("--csr")
         .arg("nonexistent.csr")
         .assert()
@@ -292,13 +291,13 @@ fn print_csr_nonexistent_file() {
 }
 
 #[test]
-fn print_cert_invalid_pem() -> Result<()> {
+fn show_cert_invalid_pem() -> Result<()> {
     let temp = tempfile::TempDir::new()?;
     let cert_path = temp.path().join("invalid.crt");
     std::fs::write(&cert_path, "invalid pem data")?;
 
     cmd()
-        .arg("print-cert")
+        .arg("show")
         .arg("--cert")
         .arg(&cert_path)
         .assert()
@@ -310,13 +309,13 @@ fn print_cert_invalid_pem() -> Result<()> {
 }
 
 #[test]
-fn print_csr_invalid_pem() -> Result<()> {
+fn show_csr_invalid_pem() -> Result<()> {
     let temp = tempfile::TempDir::new()?;
     let csr_path = temp.path().join("invalid.csr");
     std::fs::write(&csr_path, "invalid pem data")?;
 
     cmd()
-        .arg("print-csr")
+        .arg("show")
         .arg("--csr")
         .arg(&csr_path)
         .assert()
