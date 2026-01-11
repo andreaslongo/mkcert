@@ -241,7 +241,9 @@ fn show_missing_args() {
         .assert()
         .failure()
         .code(1)
-        .stderr(predicate::str::contains("Either --cert or --csr must be provided"));
+        .stderr(predicate::str::contains(
+            "Either --cert or --csr must be provided",
+        ));
 }
 
 #[test]
@@ -261,7 +263,9 @@ fn show_both_args() -> Result<()> {
         .assert()
         .failure()
         .code(1)
-        .stderr(predicate::str::contains("Cannot specify both --cert and --csr"));
+        .stderr(predicate::str::contains(
+            "Cannot specify both --cert and --csr",
+        ));
 
     Ok(())
 }
