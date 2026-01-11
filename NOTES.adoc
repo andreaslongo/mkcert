@@ -1,4 +1,6 @@
 -// TODO: Use this instead: https://docs.rs/dialoguer/latest/dialoguer/struct.Password.html
 -//
 -// add this and logging?
+add logging using the env_log crate
+add clap-verb
 -// https://crates.io/crates/clap-verbosity-flag
