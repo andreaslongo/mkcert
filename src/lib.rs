@@ -506,11 +506,8 @@ pub fn check_key_matches_certificate(key_file: &Path, cert_file: &Path) -> Resul
     let cert_pem = fs::read_to_string(cert_file)
         .with_context(|| format!("Failed to read certificate file: '{}'", cert_file.display()))?;
 
-    let matches = verify_key_matches_certificate_pem(
-        &key_pem,
-        &cert_pem,
-        passphrase.value.as_bytes(),
-    )?;
+    let matches =
+        verify_key_matches_certificate_pem(&key_pem, &cert_pem, passphrase.value.as_bytes())?;
 
     if matches {
         println!("✓ Success: The private key matches the certificate.");
@@ -1060,10 +1057,8 @@ mod tests {
         let cert = generate_self_signed_certificate(&cert_spec, &key_pair)?;
 
         let passphrase = b"testpassphrase";
-        let key_pem = key_pair.private_key_to_pem_pkcs8_passphrase(
-            Cipher::aes_256_cbc(),
-            passphrase,
-        )?;
+        let key_pem =
+            key_pair.private_key_to_pem_pkcs8_passphrase(Cipher::aes_256_cbc(), passphrase)?;
         let cert_pem = cert.to_pem()?;
 
         let result = verify_key_matches_certificate_pem(
@@ -1094,10 +1089,8 @@ mod tests {
         let cert = generate_self_signed_certificate(&cert_spec, &key_pair1)?;
 
         let passphrase = b"testpassphrase";
-        let key_pem = key_pair2.private_key_to_pem_pkcs8_passphrase(
-            Cipher::aes_256_cbc(),
-            passphrase,
-        )?;
+        let key_pem =
+            key_pair2.private_key_to_pem_pkcs8_passphrase(Cipher::aes_256_cbc(), passphrase)?;
         let cert_pem = cert.to_pem()?;
 
         let result = verify_key_matches_certificate_pem(
@@ -1155,10 +1148,8 @@ mod tests {
         let key_pair = generate_key_pair(&cert_spec)?;
 
         let passphrase = b"testpassphrase";
-        let key_pem = key_pair.private_key_to_pem_pkcs8_passphrase(
-            Cipher::aes_256_cbc(),
-            passphrase,
-        )?;
+        let key_pem =
+            key_pair.private_key_to_pem_pkcs8_passphrase(Cipher::aes_256_cbc(), passphrase)?;
 
         let result = verify_key_matches_certificate_pem(
             std::str::from_utf8(&key_pem)?,
@@ -1188,10 +1179,8 @@ mod tests {
 
         let passphrase = b"testpassphrase";
         let wrong_passphrase = b"wrongpassphrase";
-        let key_pem = key_pair.private_key_to_pem_pkcs8_passphrase(
-            Cipher::aes_256_cbc(),
-            passphrase,
-        )?;
+        let key_pem =
+            key_pair.private_key_to_pem_pkcs8_passphrase(Cipher::aes_256_cbc(), passphrase)?;
         let cert_pem = cert.to_pem()?;
 
         let result = verify_key_matches_certificate_pem(
@@ -1204,5 +1193,4 @@ mod tests {
 
         Ok(())
     }
-
 }
