@@ -21,6 +21,12 @@ fn main() -> Result<()> {
         Command::Extract { p12, output_dir } => {
             mkcert::extract_from_p12(&p12, output_dir.as_deref())?;
         }
+        Command::PrintCert { cert } => {
+            mkcert::print_certificate(&cert)?;
+        }
+        Command::PrintCsr { csr } => {
+            mkcert::print_csr(&csr)?;
+        }
     }
 
     Ok(())
@@ -79,5 +85,17 @@ enum Command {
         /// Output directory. If not specified, uses the current directory
         #[arg(short, long)]
         output_dir: Option<PathBuf>,
+    },
+    /// Print the content of a certificate in plaintext
+    PrintCert {
+        /// Certificate file (.crt)
+        #[arg(short, long)]
+        cert: PathBuf,
+    },
+    /// Print the content of a certificate signing request in plaintext
+    PrintCsr {
+        /// Certificate signing request file (.csr)
+        #[arg(short, long)]
+        csr: PathBuf,
     },
 }

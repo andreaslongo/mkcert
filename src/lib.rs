@@ -50,17 +50,12 @@ impl Passphrase {
     /// - The passphrases do not match
     /// - The passphrase is empty
     fn new_from_tty() -> Result<Self> {
-        let value = rpassword::prompt_password("Enter new passphrase: ")
+        let value = dialoguer::Password::new()
+            .with_prompt("Enter new passphrase")
+            .with_confirmation("Confirm passphrase", "Passphrases do not match")
+            .allow_empty_password(false)
+            .interact()
             .context("Failed to get value from prompt")?;
-        let confirmation = rpassword::prompt_password("Verifying - Enter new passphrase: ")
-            .context("Failed to get value from prompt")?;
-
-        if value != confirmation {
-            bail!("Passphrases do not match");
-        }
-        if value.is_empty() {
-            bail!("Passphrase is empty");
-        }
 
         Ok(Self { value })
     }
@@ -71,7 +66,9 @@ impl Passphrase {
     ///
     /// Returns an error if the passphrase prompt fails.
     fn from_tty() -> Result<Self> {
-        let value = rpassword::prompt_password("Enter passphrase: ")
+        let value = dialoguer::Password::new()
+            .with_prompt("Enter passphrase")
+            .interact()
             .context("Failed to get value from prompt")?;
         Ok(Self { value })
     }
@@ -473,6 +470,119 @@ pub fn extract_from_p12(p12_file: &Path, output_dir: Option<&Path>) -> Result<()
     Ok(())
 }
 
+/// Prints the content of a certificate in plaintext format.
+///
+/// This function reads a PEM-encoded X.509 certificate file and displays its
+/// contents in a human-readable format, including:
+/// - Subject information
+/// - Issuer information
+/// - Serial number
+/// - Validity period
+/// - Public key information
+///
+/// # Errors
+///
+/// Returns an error if:
+/// - The certificate file cannot be read
+/// - The file is not a valid PEM-encoded certificate
+///
+/// # Examples
+///
+/// ```no_run
+/// use std::path::Path;
+/// use mkcert::print_certificate;
+///
+/// let cert = Path::new("certificate.crt");
+/// print_certificate(cert)?;
+/// # Ok::<(), anyhow::Error>(())
+/// ```
+pub fn print_certificate(cert_file: &Path) -> Result<()> {
+    let cert_pem = fs::read_to_string(cert_file)
+        .with_context(|| format!("Failed to read certificate file: '{}'", cert_file.display()))?;
+
+    let cert =
+        X509::from_pem(cert_pem.as_bytes()).context("Failed to parse certificate from PEM")?;
+
+    println!("Certificate:");
+    println!("    Subject:");
+    for entry in cert.subject_name().entries() {
+        let key = entry.object().nid().short_name().context("Failed to get NID short name")?;
+        let value = entry.data().as_utf8().context("Failed to convert entry data to UTF-8")?;
+        println!("        {key}: {value}");
+    }
+
+    println!("    Issuer:");
+    for entry in cert.issuer_name().entries() {
+        let key = entry.object().nid().short_name().context("Failed to get NID short name")?;
+        let value = entry.data().as_utf8().context("Failed to convert entry data to UTF-8")?;
+        println!("        {key}: {value}");
+    }
+
+    let serial = cert.serial_number().to_bn().context("Failed to convert serial number to BigNum")?;
+    let serial_hex = serial.to_hex_str().context("Failed to convert serial number to hex")?;
+    println!("    Serial Number: {serial_hex}");
+
+    let not_before = cert.not_before();
+    println!("    Not Before: {not_before}");
+
+    let not_after = cert.not_after();
+    println!("    Not After: {not_after}");
+
+    if let Ok(public_key) = cert.public_key() {
+        println!("    Public Key:");
+        println!("        Algorithm: RSA");
+        println!("        Size: {} bits", public_key.bits());
+    }
+
+    Ok(())
+}
+
+/// Prints the content of a certificate signing request in plaintext format.
+///
+/// This function reads a PEM-encoded X.509 certificate signing request (CSR)
+/// file and displays its contents in a human-readable format, including:
+/// - Subject information
+/// - Public key information
+///
+/// # Errors
+///
+/// Returns an error if:
+/// - The CSR file cannot be read
+/// - The file is not a valid PEM-encoded CSR
+///
+/// # Examples
+///
+/// ```no_run
+/// use std::path::Path;
+/// use mkcert::print_csr;
+///
+/// let csr = Path::new("request.csr");
+/// print_csr(csr)?;
+/// # Ok::<(), anyhow::Error>(())
+/// ```
+pub fn print_csr(csr_file: &Path) -> Result<()> {
+    let csr_pem = fs::read_to_string(csr_file)
+        .with_context(|| format!("Failed to read CSR file: '{}'", csr_file.display()))?;
+
+    let csr = X509Req::from_pem(csr_pem.as_bytes()).context("Failed to parse CSR from PEM")?;
+
+    println!("Certificate Signing Request:");
+    println!("    Subject:");
+    for entry in csr.subject_name().entries() {
+        let key = entry.object().nid().short_name().context("Failed to get NID short name")?;
+        let value = entry.data().as_utf8().context("Failed to convert entry data to UTF-8")?;
+        println!("        {key}: {value}");
+    }
+
+    if let Ok(public_key) = csr.public_key() {
+        println!("    Public Key:");
+        println!("        Algorithm: RSA");
+        println!("        Size: {} bits", public_key.bits());
+    }
+
+    Ok(())
+}
+
 /// Parses the content of a YAML template file and extends the certificates vector.
 ///
 /// # Errors
@@ -722,6 +832,102 @@ mod tests {
         let csr = generate_csr(&cert, &key_pair)?;
 
         assert!(csr.public_key()?.public_eq(&key_pair));
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_print_certificate() -> Result<()> {
+        let temp = tempfile::TempDir::new()?;
+        let cert_path = temp.path().join("test.crt");
+
+        let cert_spec = Certificate {
+            common_name: "test.example.com".to_string(),
+            organization: "Test Org".to_string(),
+            locality: "Test City".to_string(),
+            state: "Test State".to_string(),
+            country: "US".to_string(),
+            key_size_bits: 2048,
+            self_signed: true,
+        };
+
+        let key_pair = generate_key_pair(&cert_spec)?;
+        let cert = generate_self_signed_certificate(&cert_spec, &key_pair)?;
+
+        std::fs::write(&cert_path, cert.to_pem()?)?;
+
+        print_certificate(&cert_path)?;
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_print_csr() -> Result<()> {
+        let temp = tempfile::TempDir::new()?;
+        let csr_path = temp.path().join("test.csr");
+
+        let cert_spec = Certificate {
+            common_name: "test.example.com".to_string(),
+            organization: "Test Org".to_string(),
+            locality: "Test City".to_string(),
+            state: "Test State".to_string(),
+            country: "US".to_string(),
+            key_size_bits: 2048,
+            self_signed: false,
+        };
+
+        let key_pair = generate_key_pair(&cert_spec)?;
+        let csr = generate_csr(&cert_spec, &key_pair)?;
+
+        std::fs::write(&csr_path, csr.to_pem()?)?;
+
+        print_csr(&csr_path)?;
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_print_certificate_invalid_file() -> Result<()> {
+        let temp = tempfile::TempDir::new()?;
+        let cert_path = temp.path().join("nonexistent.crt");
+
+        let result = print_certificate(&cert_path);
+        assert!(result.is_err());
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_print_csr_invalid_file() -> Result<()> {
+        let temp = tempfile::TempDir::new()?;
+        let csr_path = temp.path().join("nonexistent.csr");
+
+        let result = print_csr(&csr_path);
+        assert!(result.is_err());
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_print_certificate_invalid_pem() -> Result<()> {
+        let temp = tempfile::TempDir::new()?;
+        let cert_path = temp.path().join("invalid.crt");
+        std::fs::write(&cert_path, "invalid pem data")?;
+
+        let result = print_certificate(&cert_path);
+        assert!(result.is_err());
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_print_csr_invalid_pem() -> Result<()> {
+        let temp = tempfile::TempDir::new()?;
+        let csr_path = temp.path().join("invalid.csr");
+        std::fs::write(&csr_path, "invalid pem data")?;
+
+        let result = print_csr(&csr_path);
+        assert!(result.is_err());
 
         Ok(())
     }

@@ -220,3 +220,109 @@ fn extract_nonexistent_directory() -> Result<()> {
 
     Ok(())
 }
+
+#[test]
+fn print_cert_help() {
+    cmd()
+        .arg("print-cert")
+        .arg("--help")
+        .assert()
+        .success()
+        .stderr(predicate::str::is_empty())
+        .stdout(predicate::str::contains(
+            "Print the content of a certificate",
+        ));
+}
+
+#[test]
+fn print_csr_help() {
+    cmd()
+        .arg("print-csr")
+        .arg("--help")
+        .assert()
+        .success()
+        .stderr(predicate::str::is_empty())
+        .stdout(predicate::str::contains(
+            "Print the content of a certificate signing request",
+        ));
+}
+
+#[test]
+fn print_cert_missing_args() {
+    cmd()
+        .arg("print-cert")
+        .assert()
+        .failure()
+        .code(2)
+        .stderr(predicate::str::contains("required"));
+}
+
+#[test]
+fn print_csr_missing_args() {
+    cmd()
+        .arg("print-csr")
+        .assert()
+        .failure()
+        .code(2)
+        .stderr(predicate::str::contains("required"));
+}
+
+#[test]
+fn print_cert_nonexistent_file() {
+    cmd()
+        .arg("print-cert")
+        .arg("--cert")
+        .arg("nonexistent.crt")
+        .assert()
+        .failure()
+        .code(1)
+        .stderr(predicate::str::contains("Failed to read certificate file"));
+}
+
+#[test]
+fn print_csr_nonexistent_file() {
+    cmd()
+        .arg("print-csr")
+        .arg("--csr")
+        .arg("nonexistent.csr")
+        .assert()
+        .failure()
+        .code(1)
+        .stderr(predicate::str::contains("Failed to read CSR file"));
+}
+
+#[test]
+fn print_cert_invalid_pem() -> Result<()> {
+    let temp = tempfile::TempDir::new()?;
+    let cert_path = temp.path().join("invalid.crt");
+    std::fs::write(&cert_path, "invalid pem data")?;
+
+    cmd()
+        .arg("print-cert")
+        .arg("--cert")
+        .arg(&cert_path)
+        .assert()
+        .failure()
+        .code(1)
+        .stderr(predicate::str::contains("Failed to parse certificate"));
+
+    Ok(())
+}
+
+#[test]
+fn print_csr_invalid_pem() -> Result<()> {
+    let temp = tempfile::TempDir::new()?;
+    let csr_path = temp.path().join("invalid.csr");
+    std::fs::write(&csr_path, "invalid pem data")?;
+
+    cmd()
+        .arg("print-csr")
+        .arg("--csr")
+        .arg(&csr_path)
+        .assert()
+        .failure()
+        .code(1)
+        .stderr(predicate::str::contains("Failed to parse CSR"));
+
+    Ok(())
+}
