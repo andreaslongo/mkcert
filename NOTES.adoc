@@ -1,0 +1,4 @@
+-// TODO: Use this instead: https://docs.rs/dialoguer/latest/dialoguer/struct.Password.html
+-//
+-// add this and logging?
+-// https://crates.io/crates/clap-verbosity-flag
