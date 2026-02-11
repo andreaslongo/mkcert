@@ -1361,8 +1361,11 @@ mod tests {
         let passphrase = b"testpassphrase";
         let csr_pem = csr.to_pem()?;
 
-        let result =
-            verify_key_matches_csr_pem("invalid key pem", std::str::from_utf8(&csr_pem)?, passphrase);
+        let result = verify_key_matches_csr_pem(
+            "invalid key pem",
+            std::str::from_utf8(&csr_pem)?,
+            passphrase,
+        );
 
         assert!(result.is_err());
 
@@ -1567,8 +1570,14 @@ mod tests {
         let cert = certificates.first().context("no first")?;
         assert_eq!(cert.common_name, "test.example.com");
         assert_eq!(cert.subject_alternative_names.len(), 2);
-        assert_eq!(cert.subject_alternative_names[0], "www.example.com");
-        assert_eq!(cert.subject_alternative_names[1], "api.example.com");
+        assert_eq!(
+            cert.subject_alternative_names.first().context("no first")?,
+            "www.example.com"
+        );
+        assert_eq!(
+            cert.subject_alternative_names.get(1).context("no second")?,
+            "api.example.com"
+        );
 
         Ok(())
     }

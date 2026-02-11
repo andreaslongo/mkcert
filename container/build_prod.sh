@@ -8,7 +8,7 @@
 # * https://github.com/debuerreotype/docker-debian-artifacts
 # * https://github.com/docker-library/official-images
 
-readonly local base_image=docker.io/library/debian:bookworm-slim
+readonly local base_image=docker.io/library/debian:trixie-slim
 readonly local script_dir=$( cd "$( dirname "${BASH_SOURCE[0]:-${(%):-%x}}" )" && pwd )
 readonly local parent_dir=$(dirname ${script_dir})
 
