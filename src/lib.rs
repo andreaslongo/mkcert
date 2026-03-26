@@ -33,7 +33,7 @@ struct Certificate {
     country: String,
     key_size_bits: u32,
     self_signed: bool,
-    #[serde(default)]
+    #[serde(default, alias = "san")]
     subject_alternative_names: Vec<String>,
 }
 
@@ -119,7 +119,8 @@ pub fn create_certificates(files: Vec<PathBuf>) -> Result<()> {
 
         let key_pair = generate_key_pair(&request)?;
 
-        let key_file_path = PathBuf::from(format!("{}.key", &request.common_name));
+        let file_name = file_name_from_common_name(&request.common_name);
+        let key_file_path = PathBuf::from(format!("{file_name}.key"));
         let mut key_file = OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -139,7 +140,7 @@ pub fn create_certificates(files: Vec<PathBuf>) -> Result<()> {
         if request.self_signed {
             let cert = generate_self_signed_certificate(&request, &key_pair)?;
 
-            let cert_file_path = PathBuf::from(format!("{}.crt", &request.common_name));
+            let cert_file_path = PathBuf::from(format!("{file_name}.crt"));
             let mut cert_file = OpenOptions::new()
                 .write(true)
                 .create_new(true)
@@ -165,7 +166,7 @@ pub fn create_certificates(files: Vec<PathBuf>) -> Result<()> {
         } else {
             let csr = generate_csr(&request, &key_pair)?;
 
-            let csr_file_path = PathBuf::from(format!("{}.csr", &request.common_name));
+            let csr_file_path = PathBuf::from(format!("{file_name}.csr"));
             let mut csr_file = OpenOptions::new()
                 .write(true)
                 .create_new(true)
@@ -751,6 +752,14 @@ pub fn print_csr(csr_file: &Path) -> Result<()> {
     }
 
     Ok(())
+}
+
+/// Converts a certificate common name into a valid file name component.
+///
+/// Wildcard characters (`*`) are replaced with `wildcard` to produce a name
+/// that is safe to use as part of a file system path on any platform.
+fn file_name_from_common_name(common_name: &str) -> String {
+    common_name.replace('*', "wildcard")
 }
 
 /// Parses the content of a YAML template file and extends the certificates vector.
@@ -1600,6 +1609,86 @@ mod tests {
         let cert = certificates.first().context("no first")?;
         assert_eq!(cert.common_name, "test.example.com");
         assert_eq!(cert.subject_alternative_names.len(), 0);
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_extend_certificates_with_san_alias() -> Result<()> {
+        let yaml = r#"
+- common_name: "*.example.com"
+  organization: "Example Inc."
+  locality: "Example locality"
+  state: "Example state"
+  country: "US"
+  key_size_bits: 4096
+  self_signed: false
+  san:
+    - "*.example.com"
+    - "*.myexample.org"
+    - "*.examplehosting.net"
+"#;
+        let mut certificates = Vec::new();
+        extend_certificates_from_contents(&mut certificates, yaml)?;
+
+        assert_eq!(certificates.len(), 1);
+        let cert = certificates.first().context("no first")?;
+        assert_eq!(cert.common_name, "*.example.com");
+        assert!(!cert.self_signed);
+        assert_eq!(cert.subject_alternative_names.len(), 3);
+        assert_eq!(
+            cert.subject_alternative_names.first().context("no first")?,
+            "*.example.com"
+        );
+        assert_eq!(
+            cert.subject_alternative_names.get(1).context("no second")?,
+            "*.myexample.org"
+        );
+        assert_eq!(
+            cert.subject_alternative_names.get(2).context("no third")?,
+            "*.examplehosting.net"
+        );
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_file_name_from_common_name_plain() {
+        assert_eq!(
+            file_name_from_common_name("example.com"),
+            "example.com"
+        );
+    }
+
+    #[test]
+    fn test_file_name_from_common_name_wildcard() {
+        assert_eq!(
+            file_name_from_common_name("*.example.com"),
+            "wildcard.example.com"
+        );
+    }
+
+    #[test]
+    fn test_generate_wildcard_csr_with_multiple_sans() -> Result<()> {
+        let cert_spec = Certificate {
+            common_name: "*.example.com".to_string(),
+            organization: "Example Inc.".to_string(),
+            locality: "Example locality".to_string(),
+            state: "Example state".to_string(),
+            country: "US".to_string(),
+            key_size_bits: 2048,
+            self_signed: false,
+            subject_alternative_names: vec![
+                "*.example.com".to_string(),
+                "*.myexample.org".to_string(),
+                "*.examplehosting.net".to_string(),
+            ],
+        };
+
+        let key_pair = generate_key_pair(&cert_spec)?;
+        let csr = generate_csr(&cert_spec, &key_pair)?;
+
+        assert!(csr.public_key()?.public_eq(&key_pair));
 
         Ok(())
     }
