@@ -136,7 +136,7 @@ pixi update --dry-run
 
 pixi run cargo install cargo-edit
 pixi run cargo upgrade --verbose
-pixi run cargo update
+pixi run cargo update --verbose
 ----
 
 == Changelog

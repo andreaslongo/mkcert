@@ -17,10 +17,10 @@ install-cov = "cargo install cargo-llvm-cov --locked"
 app = "cargo run --bin mkcert"
 
 [dependencies]
-bacon = ">=3.20.3,<4"
+bacon = ">=3.22.0,<4"
 compilers = ">=1.11.0,<2"  # for openssl vendoring
 make = ">=4.4.1,<5"  # for openssl vendoring
-openssl = ">=3.6.0,<4"  # for openssl vendoring
+openssl = ">=3.6.1,<4"  # for openssl vendoring
 perl = ">=5.32.1,<5.33"  # for openssl vendoring
 pkg-config = ">=0.29.2,<0.30"  # for openssl vendoring
-rust = ">=1.92.0,<1.93"
+rust = ">=1.94.0,<1.95"
