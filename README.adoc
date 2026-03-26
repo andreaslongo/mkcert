@@ -128,6 +128,17 @@ Certificate Signing Request:
         ...
 ----
 
+== Updating dependencies
+
+----
+pixi upgrade --dry-run
+pixi update --dry-run
+
+pixi run cargo install cargo-edit
+pixi run cargo upgrade --verbose
+pixi run cargo update
+----
+
 == Changelog
 
 All notable changes will be documented here.
@@ -139,13 +150,9 @@ and this project adheres to https://semver.org/spec/v2.0.0.html[Semantic Version
 
 ==== Added
 
-* New `check` command to verify if a private key matches a certificate.
-* `show` command now uses subcommands: `show crt` and `show csr` for better usability.
-
-==== Changed
-
-* The `show` command syntax has been updated from `show --crt file.crt` to `show crt file.crt`.
-* The `show` command syntax has been updated from `show --csr file.csr` to `show csr file.csr`.
+* New commands to verify and print certificate details.
+* Support for wildcard certificates.
+* Support for subject alternative names (SAN).
 
 === [0.2.2] - 2024-07-18
 

@@ -1654,10 +1654,7 @@ mod tests {
 
     #[test]
     fn test_file_name_from_common_name_plain() {
-        assert_eq!(
-            file_name_from_common_name("example.com"),
-            "example.com"
-        );
+        assert_eq!(file_name_from_common_name("example.com"), "example.com");
     }
 
     #[test]

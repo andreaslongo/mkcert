@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+set -euo pipefail; IFS=$'\n\t'
+# set -x  # debug
 
 # Builds a new DEV container image
 #
@@ -8,9 +10,9 @@
 # * https://github.com/debuerreotype/docker-debian-artifacts
 # * https://github.com/docker-library/official-images
 
-readonly local base_image=docker.io/library/debian:trixie-slim
-readonly local script_dir=$( cd "$( dirname "${BASH_SOURCE[0]:-${(%):-%x}}" )" && pwd )
-readonly local parent_dir=$(dirname ${script_dir})
+readonly base_image=docker.io/library/debian:trixie-slim
+readonly script_dir=$( cd "$( dirname "${BASH_SOURCE[0]:-${(%):-%x}}" )" && pwd )
+readonly parent_dir=$(dirname ${script_dir})
 
 # Use --no-cache if you want to build a fresh container.
 # Use --target=stageName to stop the build at a specific stage.

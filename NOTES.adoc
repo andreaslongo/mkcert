@@ -1,6 +1,52 @@
+== Doing
+
+add support for creating certificate requests for wildcard certificates like this.
+
+yaml
+----
+- common_name: *.example.com
+  organization: Example Inc.
+  locality: Example locality
+  state: Example state
+  country: US
+  key_size_bits: 4096
+  self_signed: false
+  san:
+    - *.example.com
+    - *.myexample.org
+    - *.examplehosting.net
+----
+
+
+While doing that:
+* Ignore personal notes: ./NOTES.adoc
+* Strictly respect all guidelines for this project: ./DESIGN.adoc
+* Proof that everything works as expected with automated tests.
+* Write good documentation/docstrings for every pub element.
+* Avoid mocking when writing tests.
+* Redesign the code to be more testable if needed.
+* If you need to use `expect()` or `unwrap()` in tests, return `anyhow::Result<()>` and use `.context()` and `?` instead.
+* Only add new dependencies/crates if necessary.
+* Never change the current linter config.
+* Never add linter attributes like `#[allow(...)]`.
+* This override is only allowed on top level domain structs: `#[allow(clippy::struct_field_names)]`
+* Fix all lints, run `cargo clippy --fix` first, then fix the rest.
+
+You are done when:
+* You completed all tasks
+* All lints pass
+* All tests pass
+
+
+== TODO
+
 -// TODO: Use this instead: https://docs.rs/dialoguer/latest/dialoguer/struct.Password.html
 -//
 -// add this and logging?
 add logging using the env_log crate
 add clap-verb
 -// https://crates.io/crates/clap-verbosity-flag
+
+
+
+== Done

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-set -eoux pipefail
+set -euo pipefail; IFS=$'\n\t'
+# set -x  # debug
 
 # Starts a new container based on the DEV image or attaches to an already
 # running DEV container.
@@ -13,12 +14,12 @@ set -eoux pipefail
 # development process. Multiple containers can access the cache volumes
 # simultaneously (`:z` lowercase).
 
-readonly local script_dir=$( cd "$( dirname "${BASH_SOURCE[0]:-${(%):-%x}}" )" && pwd )
-readonly local parent_dir=$(dirname ${script_dir})
+readonly script_dir=$( cd "$( dirname "${BASH_SOURCE[0]:-${(%):-%x}}" )" && pwd )
+readonly parent_dir=$(dirname ${script_dir})
 
 # Container user: uid=1000(appuser) gid=1000(appuser) groups=1000(appuser)
-readonly local uid=1000
-readonly local gid=1000
+readonly uid=1000
+readonly gid=1000
 
 
 # Use --publish <host_port>:<container_port> to enable networking.
